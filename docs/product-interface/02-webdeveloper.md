@@ -310,3 +310,7 @@ Unverified: the probe was not run against the pre-fix build. Real `visibilitycha
 Barcode detection plays a 100 ms, 2.7 kHz Web Audio tone alongside vibration.
 The first pointer or key gesture unlocks audio. If audio is unavailable, scanning and clipboard copy proceed silently.
 Camera Switch is unchanged (user confirmed it works on iPhone).
+
+## Tablet and landscape
+
+The camera fills the viewport at every size. Start and message content, the camera controls, result sheet, and history panel use a centered 480px cap. The installed app permits rotation. The result sheet caps its height at 85dvh and keeps the value scrollable so actions remain reachable in short landscape viewports. The video and frozen canvas share `object-fit: cover`; the detection outline remains in source-frame coordinates, so both crop and scale together. Resizing the result remeasures its value field. iPadOS with a Mac user agent and multiple touch points already receives iOS permission guidance. Hover styles apply only when hover is available.

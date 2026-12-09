@@ -1,4 +1,4 @@
-// Captures iPhone-sized screenshots of each app state in light and dark mode.
+// Captures iPhone states in light and dark, plus tablet and landscape views.
 //
 // Not part of the app build. Needs a built dist/ and Playwright:
 //   npm run build
@@ -102,8 +102,8 @@ const firstVisit = () => {
 
 const problems = [];
 
-async function newPage(browser, scheme, { init = [], clipboard = false } = {}) {
-  const context = await browser.newContext({ ...iphone, colorScheme: scheme, reducedMotion: "reduce" });
+async function newPage(browser, scheme, { init = [], clipboard = false, device = iphone } = {}) {
+  const context = await browser.newContext({ ...device, colorScheme: scheme, reducedMotion: "reduce" });
   if (clipboard) await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: URL });
   for (const script of [firstVisit, ...init]) await context.addInitScript(script);
   await context.route("**/*", async (route) => {
@@ -129,6 +129,30 @@ async function shot(page, name) {
 async function startCamera(page) {
   await page.getByRole("button", { name: "Start camera" }).click();
   await page.locator("#camera:not([hidden])").waitFor();
+}
+
+async function checkLayout(page, kind) {
+  const layout = await page.evaluate((view) => {
+    const bounds = (selector) => document.querySelector(selector).getBoundingClientRect();
+    const width = innerWidth;
+    const height = innerHeight;
+    if (view === "scanning") {
+      const video = bounds("#video");
+      const bar = bounds(".camera-bar");
+      const control = bounds("#ctrl-history");
+      return video.left === 0 && video.width === width && video.height === height &&
+        bar.width <= 480 && control.height >= 64 && control.bottom <= height;
+    }
+    const sheet = bounds("#result");
+    const copy = bounds("#btn-copy");
+    const again = bounds("#btn-scan-again");
+    const value = document.querySelector("#result-value");
+    return sheet.width <= 480 && sheet.height <= height * 0.85 + 1 &&
+      copy.height >= 48 && again.height >= 48 &&
+      copy.bottom <= height && again.bottom <= height &&
+      value.scrollWidth <= value.clientWidth + 1;
+  }, kind);
+  if (!layout) problems.push(`${kind}: layout bounds failed at ${page.viewportSize().width}x${page.viewportSize().height}`);
 }
 
 const baseArgs = ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"];
@@ -204,6 +228,85 @@ try {
       await shot(page, `08-permission-denied-${scheme}.png`);
       await context.close();
     }
+  }
+
+  const ipad = {
+    viewport: { width: 820, height: 1180 },
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true,
+    userAgent:
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15",
+  };
+  const ipadTouch = () => Object.defineProperty(navigator, "maxTouchPoints", { get: () => 5 });
+  const landscape = { width: 1180, height: 820 };
+  const phoneLandscape = { ...iphone, viewport: { width: 844, height: 390 }, deviceScaleFactor: 2 };
+
+  // Keep each iPad state alive during rotation so resizing exercises the live app.
+  {
+    const { context, page } = await newPage(plainCamera, "dark", { init: [ipadTouch, seedHistory], device: ipad });
+    await shot(page, "tablet-ipad-portrait-start-dark.png");
+    await page.setViewportSize(landscape);
+    await shot(page, "tablet-ipad-landscape-start-dark.png");
+    await context.close();
+  }
+  {
+    const { context, page } = await newPage(plainCamera, "dark", { init: [ipadTouch, seedHistory], device: ipad });
+    await startCamera(page);
+    await page.locator("#pill", { hasText: "Point at a barcode" }).waitFor();
+    await shot(page, "tablet-ipad-portrait-scanning-dark.png");
+    await checkLayout(page, "scanning");
+    await page.locator("#ctrl-history").click();
+    await shot(page, "tablet-ipad-portrait-history-dark.png");
+    await page.locator("#btn-close-history").click();
+    await page.locator("#history:not([open])").waitFor({ state: "attached" });
+    await page.setViewportSize(landscape);
+    await shot(page, "tablet-ipad-landscape-scanning-dark.png");
+    await checkLayout(page, "scanning");
+    await page.locator("#ctrl-history").click();
+    await shot(page, "tablet-ipad-landscape-history-dark.png");
+    await context.close();
+  }
+  {
+    const { context, page } = await newPage(barcodeCamera, "dark", { init: [ipadTouch], clipboard: true, device: ipad });
+    await startCamera(page);
+    await page.locator("#result-status[data-state='copied']").waitFor({ timeout: 15000 });
+    await shot(page, "tablet-ipad-portrait-result-copied-dark.png");
+    await checkLayout(page, "result");
+    await page.setViewportSize(landscape);
+    await shot(page, "tablet-ipad-landscape-result-copied-dark.png");
+    await checkLayout(page, "result");
+    await context.close();
+  }
+  {
+    const { context, page } = await newPage(plainCamera, "dark", { init: [ipadTouch, denyCamera], device: ipad });
+    await page.getByRole("button", { name: "Start camera" }).click();
+    await page.getByRole("heading", { name: "Camera access is off" }).waitFor();
+    if (!(await page.locator("#message-platform").textContent()).includes("iPhone or iPad")) {
+      problems.push("iPadOS permission guidance missing");
+    }
+    await context.close();
+  }
+  {
+    const { context, page } = await newPage(plainCamera, "dark", { device: phoneLandscape });
+    await startCamera(page);
+    await page.locator("#pill", { hasText: "Point at a barcode" }).waitFor();
+    await shot(page, "tablet-iphone-landscape-scanning-dark.png");
+    await checkLayout(page, "scanning");
+    await context.close();
+  }
+  {
+    const { context, page } = await newPage(barcodeCamera, "dark", { clipboard: true, device: phoneLandscape });
+    await startCamera(page);
+    await page.locator("#result-status[data-state='copied']").waitFor({ timeout: 15000 });
+    await shot(page, "tablet-iphone-landscape-result-copied-dark.png");
+    await checkLayout(page, "result");
+    await page.locator("#result-value").evaluate((value) => {
+      value.value = "WMS|LOC:B-14-03|SKU:88213|QTY:24|LOT:2026-11-30|EXP:2027-05-30|".repeat(8);
+      window.dispatchEvent(new Event("resize"));
+    });
+    await checkLayout(page, "result");
+    await context.close();
   }
 } finally {
   await plainCamera?.close();

@@ -113,8 +113,8 @@ instant color change. Haptic vibration still fires (not visual motion).
 
 ## Layout
 
-- Grid: single column. Phone: full viewport. Viewport width 600px and up:
-  480px column centered, video fills the column, `bg` around it.
+- Grid: single column. Camera video fills the viewport. Message content,
+  camera controls, result sheet, and history panel use a centered 480px cap.
 - Breakpoints: `compact` < 600px wide (primary), `wide` >= 600px. Height
   < 560px (landscape phone): sheets cap at 85vh and scroll; bottom bar
   stays. Portrait is the designed orientation; landscape must not break.

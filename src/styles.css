@@ -155,19 +155,12 @@ button {
   color: var(--text-muted);
 }
 
-/* Layout: full viewport on phones, a 480px column from 600px up. */
+/* The camera fills the viewport; reading surfaces keep the 480px column. */
 .app {
   position: relative;
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
-}
-
-@media (min-width: 600px) {
-  .app {
-    max-width: 480px;
-    margin: 0 auto;
-  }
 }
 
 /* Buttons */
@@ -251,6 +244,8 @@ button {
   height: 100%;
   overflow-y: auto;
   padding: var(--safe-top) var(--pad-right) calc(var(--space-4) + var(--safe-bottom)) var(--pad-left);
+  width: min(100%, 480px);
+  margin: 0 auto;
 }
 
 .wordmark {
@@ -411,8 +406,9 @@ button {
 
 .camera-bar {
   position: absolute;
-  left: 0;
-  right: 0;
+  left: 50%;
+  width: min(100%, 480px);
+  transform: translateX(-50%);
   bottom: 0;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -563,9 +559,9 @@ dialog.closing::backdrop {
   gap: var(--space-3);
   width: min(100%, 480px);
   min-height: 40vh;
-  max-height: 85vh;
+  max-height: 85dvh;
   margin: auto auto 0;
-  overflow-y: auto;
+  overflow: hidden;
   padding: var(--space-4) var(--pad-right) calc(var(--space-4) + var(--safe-bottom)) var(--pad-left);
   border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
   background: var(--surface);
@@ -585,6 +581,8 @@ dialog.closing::backdrop {
 .value-label {
   display: block;
   width: 100%;
+  min-height: 0;
+  flex: 0 1 auto;
   margin: 0;
   border: 0;
   resize: none;
@@ -656,7 +654,7 @@ dialog.closing::backdrop {
 }
 
 .panel::backdrop {
-  background: transparent;
+  background: var(--bg);
 }
 
 .panel-head {

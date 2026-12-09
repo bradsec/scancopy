@@ -141,9 +141,9 @@ export const MESSAGES: Record<MessageKind, MessageCopy> = {
   denied: {
     title: "Camera access is off",
     body: `${APP_NAME} needs the camera to scan. Allow camera access for this site in your browser settings, then tap Try again.`,
-    ios: "On iPhone: in Safari, open the page menu in the address bar, tap Website Settings, and set Camera to Allow.",
+    ios: "On iPhone or iPad: in Safari, open the page menu in the address bar, tap Website Settings, and set Camera to Allow.",
     android: "On Android: in Chrome, tap the icon left of the address, tap Permissions, and turn on Camera.",
-    small: "If that doesn't work, check that the browser is allowed to use the camera in your phone's settings.",
+    small: "If that doesn't work, check that the browser is allowed to use the camera in your device settings.",
     action: "retry",
     actionLabel: S.BTN_TRY_AGAIN,
   },
@@ -160,7 +160,7 @@ export const MESSAGES: Record<MessageKind, MessageCopy> = {
   },
   unsupported: {
     title: "This browser can't use the camera",
-    body: "Open this page in Safari on iPhone or Chrome on Android.",
+    body: "Open this page in Safari on iPhone or iPad, or Chrome on Android.",
     action: null,
   },
   busy: {
