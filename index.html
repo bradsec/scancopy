@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#F6F6F3" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#111315" media="(prefers-color-scheme: dark)" />
+    <meta name="description" content="%META_DESC%" />
+    <link rel="icon" href="data:," />
+    <title>%DOC_TITLE%</title>
+  </head>
+  <body>
+    <svg class="icon-sprite" aria-hidden="true" focusable="false">
+      <symbol id="i-light" viewBox="0 0 24 24">
+        <path d="M7 3h10v4l-3 4v10h-4V11L7 7z" />
+        <path d="M7 7h10" />
+        <path d="M12 14v2" />
+      </symbol>
+      <symbol id="i-history" viewBox="0 0 24 24">
+        <path d="M4 6h16" />
+        <path d="M4 12h16" />
+        <path d="M4 18h10" />
+      </symbol>
+      <symbol id="i-switch" viewBox="0 0 24 24">
+        <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
+        <path d="M9 13a3 3 0 0 1 5.2-2" />
+        <path d="M15 13a3 3 0 0 1-5.2 2" />
+        <path d="M14.5 9v2h-2" />
+        <path d="M9.5 17v-2h2" />
+      </symbol>
+      <symbol id="i-check" viewBox="0 0 24 24">
+        <path d="M4 12.5l5 5L20 6.5" />
+      </symbol>
+      <symbol id="i-info" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 11v6" />
+        <path d="M12 7v.5" />
+      </symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24">
+        <path d="M12 3l10 18H2z" />
+        <path d="M12 10v5" />
+        <path d="M12 18v.5" />
+      </symbol>
+    </svg>
+
+    <div id="app" class="app">
+      <div id="live" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
+      <span id="row-hint" class="visually-hidden"></span>
+
+      <main id="message" class="message">
+        <p class="wordmark" data-app-name></p>
+        <div class="message-body">
+          <h1 id="message-title" class="title" tabindex="-1"></h1>
+          <p id="message-text" class="body"></p>
+          <p id="message-platform" class="body" hidden></p>
+          <p id="message-small" class="small" hidden></p>
+        </div>
+        <div class="message-actions">
+          <button id="message-primary" class="btn btn-primary" type="button" hidden></button>
+          <button id="message-history" class="btn btn-tertiary" type="button" hidden></button>
+        </div>
+      </main>
+
+      <main id="camera" class="camera" hidden>
+        <h1 id="camera-title" class="visually-hidden" tabindex="-1"></h1>
+        <div class="stage" aria-hidden="true">
+          <video id="video" class="feed" muted playsinline disablepictureinpicture></video>
+          <canvas id="frame" class="feed" hidden></canvas>
+          <div id="viewfinder" class="viewfinder">
+            <span class="corner tl"></span>
+            <span class="corner tr"></span>
+            <span class="corner bl"></span>
+            <span class="corner br"></span>
+          </div>
+        </div>
+        <p id="pill" class="pill"></p>
+        <div class="camera-bar">
+          <div class="slot">
+            <button id="ctrl-light" class="cam-ctrl" type="button" aria-pressed="false" hidden>
+              <span class="cam-ctrl-circle"><svg class="icon" aria-hidden="true"><use href="#i-light" /></svg></span>
+              <span class="cam-ctrl-label" aria-hidden="true"></span>
+            </button>
+          </div>
+          <div class="slot">
+            <button id="ctrl-history" class="cam-ctrl" type="button">
+              <span class="cam-ctrl-circle"><svg class="icon" aria-hidden="true"><use href="#i-history" /></svg></span>
+              <span class="cam-ctrl-label" aria-hidden="true"></span>
+            </button>
+          </div>
+          <div class="slot">
+            <button id="ctrl-switch" class="cam-ctrl" type="button" hidden>
+              <span class="cam-ctrl-circle"><svg class="icon" aria-hidden="true"><use href="#i-switch" /></svg></span>
+              <span class="cam-ctrl-label" aria-hidden="true"></span>
+            </button>
+          </div>
+        </div>
+      </main>
+
+      <dialog id="result" class="sheet" aria-labelledby="result-heading">
+        <div id="result-live" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
+        <h2 id="result-heading" class="format-tag">
+          <span id="result-heading-sr" class="visually-hidden"></span>
+          <span id="result-format"></span>
+        </h2>
+        <textarea id="result-value" class="value-label" rows="1" readonly aria-labelledby="result-heading" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+        <p id="result-status" class="status-line">
+          <svg class="icon icon-sm" aria-hidden="true"><use id="result-status-icon" href="#i-check" /></svg>
+          <span id="result-status-text"></span>
+        </p>
+        <div class="action-row">
+          <button id="btn-copy" class="btn btn-secondary" type="button"></button>
+          <button id="btn-scan-again" class="btn btn-primary" type="button"></button>
+        </div>
+      </dialog>
+
+      <dialog id="history" class="panel" aria-labelledby="history-title">
+        <div id="history-live" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
+        <div class="panel-head">
+          <h2 id="history-title" class="heading" tabindex="-1"></h2>
+          <p id="history-count" class="small muted"></p>
+        </div>
+        <div class="panel-scroll">
+          <div id="history-off" class="notice" hidden>
+            <p class="notice-title"></p>
+            <p class="small muted"></p>
+          </div>
+          <div id="history-empty" class="empty" hidden>
+            <p class="empty-title"></p>
+            <p class="small muted"></p>
+          </div>
+          <ul id="history-list" class="history-list"></ul>
+        </div>
+        <div id="history-actions" class="panel-actions">
+          <button id="btn-clear-all" class="btn btn-tertiary btn-destructive" type="button"></button>
+          <button id="btn-close-history" class="btn btn-primary" type="button"></button>
+        </div>
+        <div id="history-confirm" class="panel-actions confirm" hidden>
+          <p id="confirm-text" class="confirm-text"></p>
+          <div class="action-row">
+            <button id="btn-cancel-clear" class="btn btn-secondary" type="button"></button>
+            <button id="btn-confirm-clear" class="btn btn-secondary btn-danger" type="button"></button>
+          </div>
+        </div>
+      </dialog>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

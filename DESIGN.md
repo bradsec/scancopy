@@ -1,0 +1,208 @@
+# DESIGN
+
+Locked design system for barcoda. Design within it; propose changes here
+before building something that departs from it. Product truth (audience,
+job, voice, constraints) lives in PRODUCT.md. Full rationale, wireframes,
+and the interface-strings table: docs/product-interface/01-uiuxdesigner.md.
+
+## System
+
+- Surface kind: single-purpose mobile web app, Operate mode. The camera
+  view is the main screen.
+- Direction: a camera-first tool that gets out of the way. Dark camera
+  chrome, light or dark sheets, one shelf-label yellow accent, the decoded
+  value printed in monospace on a white label.
+- Idea: on this screen, the human-readable line printed under every
+  barcode becomes the result: the decoded value is set in monospace on a
+  white quiet-zone label, and the code that was read is outlined in
+  shelf-label yellow on the frozen frame.
+- Dials: VARIANCE 2, DENSITY 3, MOTION 2.
+- The app name is not part of the visual identity. It appears only as
+  plain text from the `app-name` token.
+
+## Tokens
+
+### Identity
+
+| Token | Value |
+|---|---|
+| `app-name` | `barcoda` (all lowercase; the only place the name is defined; strings use `{appName}`) |
+
+### Color roles
+
+All pairs checked with the WCAG 2.x relative-luminance formula (ratios in
+parentheses, against the background named).
+
+| Role | Light | Dark | Use |
+|---|---|---|---|
+| `bg` | #F6F6F3 | #111315 | Page background (start, error, history screens) |
+| `surface` | #FFFFFF | #1C1F22 | Result sheet, history panel |
+| `text` | #16181A (16.4:1 on bg) | #EDEEEA (16.0:1 on bg) | Body and headings |
+| `text-muted` | #5C6166 (5.8:1 on bg) | #9DA2A6 (6.4:1 on surface) | Meta, helper text |
+| `border-control` | #8A8F94 (3.3:1 on white) | #6B7075 (3.3:1 on surface) | Secondary button outlines |
+| `divider` | #E2E3DF | #2A2E32 | Row separators only (decorative, not load-bearing) |
+| `accent` | #FFD23F | #FFD23F | Primary button fill, detected-code outline, viewfinder lock |
+| `on-accent` | #16181A (12.3:1 on accent) | #16181A | Text and icons on accent |
+| `accent-edge` | #16181A, 1.5px | none | Primary button outline in light mode (accent vs bg is only 1.3:1) |
+| `label-paper` | #FFFFFF | #FFFFFF | Value label background, both modes |
+| `label-ink` | #16181A (17.8:1) | #16181A | Value text on the label |
+| `success` | #1D7A3A (5.4:1 on white) | #7BD88F (9.5:1 on surface) | "Copied" status text and icon only |
+| `error` | #B3261E (6.5:1 on white) | #FF8A80 (7.3:1 on surface) | Error text, destructive action only |
+| `focus-ring` | #16181A | #FFD23F (11.5:1 on surface) | 3px ring, 2px offset |
+| `camera-chrome` | #FFFFFF on rgba(0,0,0,0.55) | same | Text and icons over video |
+| `camera-focus-ring` | 3px #FFFFFF inside 2px #000000 | same | Focus over video |
+| `frozen-dim` | rgba(0,0,0,0.40) | same | Dims the frozen frame behind the result sheet |
+
+Rules: success and error colors never decorate. Accent never carries
+meaning alone; every accent state also changes text or shape. No pure
+black text, no gradients, no glow.
+
+### Type
+
+- Sans: `system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif`
+- Mono: `ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Roboto Mono", "Liberation Mono", monospace`
+- No web fonts are loaded (no third-party requests, no font files).
+- Use `font-variant-numeric: tabular-nums` on the mono value and times.
+
+| Token | Size / line height | Weight | Family | Use |
+|---|---|---|---|---|
+| `type-value-lg` | 28 / 36 | 500 | mono | Result value up to 24 characters |
+| `type-value` | 20 / 28 | 500 | mono | Result value over 24 characters |
+| `type-title` | 28 / 34 | 650 | sans | Start and error headlines, tracking -0.01em |
+| `type-heading` | 20 / 26 | 600 | sans | Sheet and panel headings |
+| `type-body` | 17 / 24 | 400 | sans | Body, button labels (600) |
+| `type-row-value` | 17 / 24 | 500 | mono | History row value |
+| `type-small` | 15 / 20 | 400 | sans | Meta, helper, status line |
+| `type-control-label` | 13 / 16 | 600 | sans | Labels under bottom-bar icons, format tag |
+
+Text sizes in rem so they follow browser text zoom; minimum rendered body
+size 17px.
+
+### Spacing
+
+4px base: `space-1` 4, `space-2` 8, `space-3` 12, `space-4` 16,
+`space-5` 24, `space-6` 32, `space-7` 48. Screen side padding `space-4`
+(16). Gap between stacked actions `space-3` (12).
+
+### Radii
+
+`radius-label` 6 (the value label: a printed label, not a card),
+`radius-control` 14 (buttons), `radius-sheet` 20 (top corners of sheets),
+`radius-pill` 999 (status pill, format tag).
+
+### Elevation
+
+One level only: `shadow-sheet` = `0 -8px 24px rgba(0,0,0,0.25)` on sheets
+that sit over video. Nothing else casts a shadow. No border plus shadow on
+the same element.
+
+### Motion
+
+| Token | Value | Use |
+|---|---|---|
+| `dur-fast` | 120ms | Viewfinder lock, button press, status text swap |
+| `dur-base` | 200ms | Sheet and panel enter/exit |
+| `ease-out` | cubic-bezier(0.2, 0, 0, 1) | Enter |
+| `ease-in` | cubic-bezier(0.4, 0, 1, 1) | Exit |
+| `status-hold` | 2000ms | How long a history row shows "Copied" before reverting |
+| `hint-delay` | 8000ms | Scanning time with no result before the help hint shows |
+
+Reduced motion (`prefers-reduced-motion: reduce`): no translation or
+scaling; sheets and panels fade over `dur-fast`; viewfinder lock is an
+instant color change. Haptic vibration still fires (not visual motion).
+
+## Layout
+
+- Grid: single column. Phone: full viewport. Viewport width 600px and up:
+  480px column centered, video fills the column, `bg` around it.
+- Breakpoints: `compact` < 600px wide (primary), `wide` >= 600px. Height
+  < 560px (landscape phone): sheets cap at 85vh and scroll; bottom bar
+  stays. Portrait is the designed orientation; landscape must not break.
+- Safe areas: `viewport-fit=cover`. Top chrome padding
+  `max(space-3, env(safe-area-inset-top))`; bottom bar and sheet action
+  rows add `env(safe-area-inset-bottom)`; side padding adds left/right
+  insets. Scrollable panels get bottom padding equal to the action row
+  height plus inset so the last row is never covered.
+- Thumb zone: every control on the camera, result, and history screens
+  sits in the bottom 40% of the screen. The top area holds only
+  non-interactive status.
+- Viewfinder guide: 78vw wide (max 360px), 0.75 aspect (height = 0.75 x
+  width), centered horizontally, vertical center at 42% of viewport
+  height. It is a guide only: decode the full frame.
+
+## Components
+
+All interactive targets at least 48 x 48 CSS px (WCAG 2.2 SC 2.5.8 needs
+24; 48 follows the larger Android guideline and clears Apple's 44pt).
+
+- **Button, primary**: 56px tall, `radius-control`, `accent` fill,
+  `on-accent` label `type-body` 600, light mode adds `accent-edge`.
+  States: hover (desktop) fill darkens 6% (#F2C52E); focus `focus-ring`;
+  active fill #E6B91F and scale 0.98 (no scale under reduced motion);
+  disabled 40% opacity, not focusable only when the action is truly
+  unavailable; loading shows label text change (no spinner-only state).
+- **Button, secondary**: 56px, transparent fill, 1.5px `border-control`,
+  `text` label. Same state rules.
+- **Button, tertiary (text)**: 48px tall, no border, `text` label 600,
+  underline on hover. Destructive tertiary uses `error` color.
+- **Camera control (bottom bar)**: 64 x 64 hit area, 24px line icon in a
+  48px circle of rgba(0,0,0,0.55), `type-control-label` below in white.
+  Torch is a toggle with `aria-pressed`; pressed state fills the circle
+  `accent` with `on-accent` icon and the label changes "Light" to
+  "Light on". Hidden (not disabled) when unsupported; slots keep fixed
+  positions (left torch, center history, right switch).
+- **Status pill**: over video, top center below the safe area, rgba(0,0,0,
+  0.55) fill, white `type-small`, `radius-pill`. Non-interactive.
+- **Viewfinder**: four 28px L-shaped corners, 4px stroke, white. Lock
+  state: corners turn `accent` and contract 6px inward over `dur-fast`.
+- **Detected outline**: polygon from the detector's corner points, 4px
+  `accent` stroke with 2px #16181A outer stroke, drawn on the frozen
+  frame. Skip it if corner points are missing.
+- **Value label**: `label-paper` block, `radius-label`, padding 16/16,
+  `label-ink` mono value, `user-select: text`, wraps with
+  `overflow-wrap: anywhere`, max height 40vh then scrolls inside.
+- **Format tag**: pill, 1.5px `border-control`, `type-control-label`, text
+  is the format name. Doubles as the sheet heading text.
+- **Status line**: icon (16px) + `type-small` text. Copied: `success`
+  check. Not copied: `text-muted` info icon. Failed: `error` icon.
+- **Result sheet**: `surface`, `radius-sheet` top corners, `shadow-sheet`,
+  bottom-anchored, padding 16 + safe area. Contents top to bottom: format
+  tag, value label, status line, action row (Copy | Scan again, equal
+  widths, 12px gap).
+- **History row**: full-width button, min 64px tall, padding 12/16, value
+  `type-row-value` clamped to 2 lines, meta line `type-small`
+  `text-muted` ("QR code, Today 14:02"). States: hover `divider` fill;
+  focus ring inset; copied state swaps meta for `success` "Copied" for
+  `status-hold`.
+- **Confirm bar**: replaces the history action row in place: question
+  text, then Cancel (secondary) and Clear (secondary with `error` label
+  and border).
+- **Message screen** (start, errors, paused): `bg`, wordmark top-left
+  (`type-body` 600, plain text), headline `type-title`, body `type-body`
+  max 34ch, actions pinned to the bottom (primary above tertiary).
+
+## Rules
+
+- One primary action per screen. Copy and Scan again swap emphasis; they
+  never swap position.
+- Never show "Copied" unless `navigator.clipboard.writeText` resolved.
+- Never render a decoded value as a link and never navigate to it.
+- No third-party requests: no web fonts, CDNs, icon fonts, or analytics.
+  Icons are inline SVG drawn for this project, 24px grid, 2px stroke.
+- No emoji or Unicode glyphs as icons.
+- Banned: gradients, glassmorphism, glows, tinted icon squares, eyebrow
+  labels, decorative illustrations, splash screens, onboarding carousels.
+- Meaning never by color alone: every state change also changes text,
+  icon shape, or `aria-pressed`.
+- Every screen has a single h1 (visually hidden on the camera screen).
+
+## Open items
+
+- History cap: proposed 50 entries, TBD by product owner.
+- Platform permission-recovery wording (iPhone and Android settings
+  paths) needs checking on current devices before release.
+- Dark-mode white value label: verify glare is acceptable at night on a
+  real device; fallback is `surface` + `text` in dark mode.
+- App icon and favicon: TBD (graphic designer).
+- Choice when several codes are in frame: proposed "closest to frame
+  center"; TBD with engineering.
