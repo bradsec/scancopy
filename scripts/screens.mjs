@@ -147,6 +147,11 @@ async function newPage(browser, scheme, { init = [], clipboard = false, device =
   return { context, page };
 }
 
+async function closeContext(context) {
+  await context.unrouteAll({ behavior: "wait" });
+  await context.close();
+}
+
 async function shot(page, name) {
   // Let dialog and status transitions settle.
   await page.waitForTimeout(400);
@@ -206,7 +211,7 @@ try {
       const { context, page } = await newPage(plainCamera, scheme, { init: [seedHistory] });
       await page.getByRole("button", { name: "Start camera" }).waitFor();
       await shot(page, `01-start-${scheme}.png`);
-      await context.close();
+      await closeContext(context);
     }
 
     // 02 Scanning, 06 history with entries.
@@ -218,7 +223,7 @@ try {
       await page.locator("#ctrl-history").click();
       await page.locator("#history[open]").waitFor();
       await shot(page, `06-history-${scheme}.png`);
-      await context.close();
+      await closeContext(context);
     }
 
     // 03 Result, copied.
@@ -230,7 +235,7 @@ try {
       const clip = await page.evaluate(() => navigator.clipboard.readText());
       if (clip !== "4006381333931") problems.push(`${scheme}: clipboard holds ${JSON.stringify(clip)}`);
       await shot(page, `03-result-copied-${scheme}.png`);
-      await context.close();
+      await closeContext(context);
     }
 
     // 04 Result, auto-copy rejected; 05 Copy tapped and rejected again.
@@ -242,7 +247,7 @@ try {
       await page.locator("#btn-copy").click();
       await page.locator("#result-status[data-state='failed']").waitFor();
       await shot(page, `05-result-copy-failed-${scheme}.png`);
-      await context.close();
+      await closeContext(context);
     }
 
     // 07 History empty.
@@ -252,7 +257,7 @@ try {
       await page.locator("#ctrl-history").click();
       await page.locator("#history[open]").waitFor();
       await shot(page, `07-history-empty-${scheme}.png`);
-      await context.close();
+      await closeContext(context);
     }
 
     // 08 Camera permission denied.
@@ -261,7 +266,7 @@ try {
       await page.getByRole("button", { name: "Start camera" }).click();
       await page.getByRole("heading", { name: "Camera access is off" }).waitFor();
       await shot(page, `08-permission-denied-${scheme}.png`);
-      await context.close();
+      await closeContext(context);
     }
   }
 
@@ -285,7 +290,7 @@ try {
     await shot(page, "tablet-iphone-320-scanning-light.png");
     await page.locator("#ctrl-history").click();
     await shot(page, "tablet-iphone-320-history-light.png");
-    await context.close();
+    await closeContext(context);
   }
 
   // A standalone webview may already exclude the opaque status bar while
@@ -301,7 +306,6 @@ try {
     await shot(page, "tablet-ipad-standalone-scanning-light.png");
     const controlLayout = await page.evaluate(() => {
       const light = document.querySelector("#ctrl-light");
-      const swap = document.querySelector("#ctrl-switch");
       const bar = document.querySelector(".camera-bar");
       const center = () => {
         const visible = [...bar.querySelectorAll(".cam-ctrl")].filter((button) => !button.hidden);
@@ -309,15 +313,12 @@ try {
         return Math.abs((edges[0].left + edges.at(-1).right) / 2 - innerWidth / 2) <= 1;
       };
       const one = center();
-      swap.hidden = false;
-      const two = center();
       light.hidden = false;
-      const three = center();
+      const two = center();
       light.hidden = true;
-      swap.hidden = true;
-      return one && two && three;
+      return one && two;
     });
-    if (!controlLayout) problems.push("standalone scanning: controls not centered for 1, 2, or 3 buttons");
+    if (!controlLayout) problems.push("standalone scanning: controls not centered for 1 or 2 buttons");
     await page.locator("#ctrl-history").click();
     await shot(page, "tablet-ipad-standalone-history-light.png");
     const topVisible = await page.evaluate(() =>
@@ -330,7 +331,7 @@ try {
     const keyboardRing = await page.evaluate(() => document.documentElement.classList.contains("keyboard-input") &&
       getComputedStyle(document.activeElement).outlineStyle !== "none");
     if (!keyboardRing) problems.push("standalone history: keyboard focus ring missing");
-    await context.close();
+    await closeContext(context);
   }
 
   // Keep each iPad state alive during rotation so resizing exercises the live app.
@@ -339,7 +340,7 @@ try {
     await shot(page, "tablet-ipad-portrait-start-dark.png");
     await page.setViewportSize(landscape);
     await shot(page, "tablet-ipad-landscape-start-dark.png");
-    await context.close();
+    await closeContext(context);
   }
   {
     const { context, page } = await newPage(plainCamera, "dark", { init: [ipadTouch, seedHistory], device: ipad });
@@ -356,7 +357,7 @@ try {
     await checkLayout(page, "scanning");
     await page.locator("#ctrl-history").click();
     await shot(page, "tablet-ipad-landscape-history-dark.png");
-    await context.close();
+    await closeContext(context);
   }
   {
     const { context, page } = await newPage(barcodeCamera, "dark", { init: [ipadTouch], clipboard: true, device: ipad });
@@ -367,7 +368,7 @@ try {
     await page.setViewportSize(landscape);
     await shot(page, "tablet-ipad-landscape-result-copied-dark.png");
     await checkLayout(page, "result");
-    await context.close();
+    await closeContext(context);
   }
   {
     const { context, page } = await newPage(plainCamera, "dark", { init: [ipadTouch, denyCamera], device: ipad });
@@ -376,7 +377,7 @@ try {
     if (!(await page.locator("#message-platform").textContent()).includes("iPhone or iPad")) {
       problems.push("iPadOS permission guidance missing");
     }
-    await context.close();
+    await closeContext(context);
   }
   {
     const { context, page } = await newPage(plainCamera, "dark", { device: phoneLandscape });
@@ -384,7 +385,7 @@ try {
     await page.locator("#pill", { hasText: "Point at a barcode" }).waitFor();
     await shot(page, "tablet-iphone-landscape-scanning-dark.png");
     await checkLayout(page, "scanning");
-    await context.close();
+    await closeContext(context);
   }
   {
     const { context, page } = await newPage(barcodeCamera, "dark", { clipboard: true, device: phoneLandscape });
@@ -397,7 +398,7 @@ try {
       window.dispatchEvent(new Event("resize"));
     });
     await checkLayout(page, "result");
-    await context.close();
+    await closeContext(context);
   }
 
   // Text mode: pattern panel, scanning, a match, and History with a Text row.
@@ -436,7 +437,7 @@ try {
       if (!error.includes("matches empty") || focused !== "input-regex") {
         problems.push(`${prefix || "iphone-"}${scheme}: regex error ${JSON.stringify(error)}, focus ${focused}`);
       }
-      await context.close();
+      await closeContext(context);
     }
     {
       const { context, page } = await newPage(textCamera, scheme, {
@@ -460,7 +461,7 @@ try {
       const meta = await page.locator(".row-meta").first().textContent();
       if (!meta.startsWith("Text · Starts with QP · ")) problems.push(`${prefix || "iphone-"}${scheme}: history meta ${meta}`);
       await shot(page, name("12", "history"));
-      await context.close();
+      await closeContext(context);
     }
   };
   for (const scheme of ["light", "dark"]) await textShots(scheme, iphone, "");

@@ -23,8 +23,6 @@ function classify(error: unknown): CameraErrorKind {
   }
 }
 
-const REAR_LABEL = /back|rear|environment/i;
-
 // torch is not in the TypeScript DOM lib yet.
 type TorchCapabilities = MediaTrackCapabilities & { torch?: boolean };
 type TorchConstraintSet = MediaTrackConstraintSet & { torch?: boolean };
@@ -32,7 +30,6 @@ type TorchConstraintSet = MediaTrackConstraintSet & { torch?: boolean };
 export class Camera {
   #video: HTMLVideoElement;
   #stream: MediaStream | null = null;
-  #deviceIds: string[] = [];
   #torchOn = false;
   // Bumped by every start() and stop(). A start whose stream arrives after a
   // newer start or a stop is stale: its stream is stopped, never kept.
@@ -50,22 +47,16 @@ export class Camera {
     return this.#torchOn;
   }
 
-  get cameraCount(): number {
-    return this.#deviceIds.length;
-  }
-
   get #track(): MediaStreamTrack | null {
     return this.#stream?.getVideoTracks()[0] ?? null;
   }
 
   // Resolves true when this call's stream is now live, false when a newer
   // start() or a stop() superseded it while it was pending.
-  async start(deviceId?: string): Promise<boolean> {
+  async start(): Promise<boolean> {
     this.stop();
     const generation = this.#generation;
-    const video: MediaTrackConstraints = deviceId
-      ? { deviceId: { exact: deviceId } }
-      : { facingMode: { ideal: "environment" } };
+    const video: MediaTrackConstraints = { facingMode: { ideal: "environment" } };
     video.width = { ideal: 1280 };
     video.height = { ideal: 720 };
 
@@ -89,7 +80,6 @@ export class Camera {
       this.stop();
       throw new CameraError("failed", error);
     }
-    await this.#listCameras();
     return generation === this.#generation;
   }
 
@@ -115,26 +105,4 @@ export class Camera {
     this.#torchOn = on;
   }
 
-  // Cycles through video inputs, rear cameras first. Returns the 1-based
-  // position of the camera now in use, or 0 if a newer start superseded it.
-  async switchCamera(): Promise<number> {
-    const current = this.#track?.getSettings().deviceId;
-    const index = current ? this.#deviceIds.indexOf(current) : -1;
-    const next = this.#deviceIds[(index + 1) % this.#deviceIds.length];
-    if (!(await this.start(next))) return 0;
-    const now = this.#track?.getSettings().deviceId;
-    return (now ? this.#deviceIds.indexOf(now) : -1) + 1 || 1;
-  }
-
-  async #listCameras(): Promise<void> {
-    try {
-      const devices = await navigator.mediaDevices.enumerateDevices();
-      const inputs = devices.filter((d) => d.kind === "videoinput" && d.deviceId);
-      const rear = inputs.filter((d) => REAR_LABEL.test(d.label));
-      const other = inputs.filter((d) => !REAR_LABEL.test(d.label));
-      this.#deviceIds = [...rear, ...other].map((d) => d.deviceId);
-    } catch {
-      this.#deviceIds = [];
-    }
-  }
 }

@@ -1,10 +1,10 @@
 import { APP_NAME } from "./app-name.ts";
 
-// Interface strings, verbatim from docs/product-interface/01-uiuxdesigner.md.
+// Interface strings.
 
-export const DOC_TITLE = `${APP_NAME}: scan a barcode, copy the text`;
+export const DOC_TITLE = `${APP_NAME}: scan a barcode or text, copy it`;
 export const META_DESC =
-  "Scan a barcode with your phone camera and copy its text. Works offline in your browser. Nothing leaves your device.";
+  "Scan barcodes, QR codes, or printed text with your camera. Copy the result. Works offline on your device.";
 
 const FORMAT_NAMES: Record<string, string> = {
   ean_13: "EAN-13",
@@ -30,8 +30,8 @@ export function formatName(format: string): string {
 export const S = {
   H1_SCANNER: "Scanner",
 
-  START_TITLE: "Scan a barcode. Copy its text.",
-  START_BODY: "Product codes, QR codes, and 11 more formats.",
+  START_TITLE: "Scan a barcode or text. Copy it.",
+  START_BODY: "Barcodes, QR codes, or a code in printed text, like QP123456789.",
   START_PRIVACY: "The camera image stays on this device.",
   START_BTN: "Start camera",
   START_BTN_BUSY: "Starting camera",
@@ -47,9 +47,6 @@ export const S = {
   CTRL_LIGHT_ON: "Light on",
   CTRL_HISTORY: "History",
   CTRL_HISTORY_ARIA: (count: number) => `History, ${count} scans`,
-  CTRL_SWITCH: "Switch",
-  CTRL_SWITCH_ARIA: "Switch camera",
-  LIVE_SWITCHED: (n: number, total: number) => `Camera ${n} of ${total}.`,
 
   RESULT_HEADING_SR: "Scanned",
   STATUS_COPIED: "Copied to clipboard",

@@ -1,7 +1,7 @@
 {
   "name": "scancopy",
   "short_name": "scancopy",
-  "description": "Scan a barcode with your phone camera and copy its text. Works offline in your browser. Nothing leaves your device.",
+  "description": "Scan barcodes, QR codes, or printed text with your camera. Copy the result. Works offline on your device.",
   "id": "./",
   "start_url": "./",
   "scope": "./",

@@ -24,7 +24,7 @@ cat > "$og_svg" <<'SVG'
   <rect width="1200" height="630" fill="#F6F6F3"/>
   <image x="110" y="135" width="360" height="360" xlink:href="icons/icon.svg"/>
   <text x="520" y="300" fill="#16181A" font-family="DejaVu Sans, sans-serif" font-size="96" font-weight="700">scancopy</text>
-  <text x="525" y="370" fill="#16181A" font-family="DejaVu Sans, sans-serif" font-size="29">Scan a barcode. Copy its text.</text>
+  <text x="525" y="370" fill="#16181A" font-family="DejaVu Sans, sans-serif" font-size="29">Scan a barcode or text. Copy it.</text>
 </svg>
 SVG
 inkscape "$og_svg" --export-width=1200 --export-height=630 --export-filename=public/og-image.png >/dev/null

@@ -67,7 +67,6 @@ const el = {
   pill: $("pill"),
   ctrlLight: $<HTMLButtonElement>("ctrl-light"),
   ctrlHistory: $<HTMLButtonElement>("ctrl-history"),
-  ctrlSwitch: $<HTMLButtonElement>("ctrl-switch"),
   result: $<HTMLDialogElement>("result"),
   resultHeadingSr: $("result-heading-sr"),
   resultFormat: $("result-format"),
@@ -148,7 +147,6 @@ let detectorPromise: Promise<Detector> | null = null;
 
 let messageKind: MessageKind = "start";
 let starting = false;
-let switching = false;
 let resumeOnReturn = false;
 let loopToken = 0;
 let lastDetect = 0;
@@ -379,7 +377,6 @@ function updateCameraControls(): void {
   const lightLabel = camera.torchOn ? S.CTRL_LIGHT_ON : S.CTRL_LIGHT;
   el.ctrlLight.setAttribute("aria-label", lightLabel);
   setControlLabel(el.ctrlLight, lightLabel);
-  el.ctrlSwitch.hidden = camera.cameraCount < 2;
   updateHistoryEntryPoints();
 }
 
@@ -430,9 +427,9 @@ function showLiveVideo(): void {
 
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
-    // A start or switch may still be pending; stop() makes it stale so its
+    // A start may still be pending; stop() makes it stale so its
     // stream is released on arrival instead of running in the background.
-    const pending = starting || switching;
+    const pending = starting;
     if (!camera.active && !pending) return;
     resumeOnReturn = pending || (!el.camera.hidden && !el.result.open && !el.history.open);
     stopLoop();
@@ -444,12 +441,11 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
-// Consumes a resume request once nothing is in flight. While a start or
-// switch is pending the request stays set: that operation was made stale by
-// the hide, and its settle path calls this again. Returns true if a restart
-// began.
+// Consumes a resume request once nothing is in flight. While a start is
+// pending the request stays set: the hide made it stale, and its settle path
+// calls this again. Returns true if a restart began.
 function resumePending(): boolean {
-  if (!resumeOnReturn || document.hidden || starting || switching) return false;
+  if (!resumeOnReturn || document.hidden || starting) return false;
   resumeOnReturn = false;
   void startCamera({ resuming: true });
   return true;
@@ -666,30 +662,6 @@ el.ctrlLight.addEventListener("click", async () => {
     flashPill(S.PILL_LIGHT_FAIL);
   }
   updateCameraControls();
-});
-
-el.ctrlSwitch.addEventListener("click", async () => {
-  // One switch at a time; taps during a switch are ignored.
-  if (switching || starting) return;
-  switching = true;
-  stopLoop();
-  let position: number;
-  try {
-    position = await camera.switchCamera();
-  } catch (error) {
-    showMessage(error instanceof CameraError ? error.kind : "failed");
-    return;
-  } finally {
-    switching = false;
-  }
-  // 0: the page was hidden mid-switch; resume now if it is already back.
-  if (position === 0) {
-    resumePending();
-    return;
-  }
-  announce(S.LIVE_SWITCHED(position, camera.cameraCount));
-  updateCameraControls();
-  resumeScanning();
 });
 
 el.ctrlHistory.addEventListener("click", () => openHistory("camera"));
@@ -1336,8 +1308,6 @@ function fillStaticText(): void {
   el.ctrlLight.setAttribute("aria-label", S.CTRL_LIGHT);
   setControlLabel(el.ctrlLight, S.CTRL_LIGHT);
   setControlLabel(el.ctrlHistory, S.CTRL_HISTORY);
-  el.ctrlSwitch.setAttribute("aria-label", S.CTRL_SWITCH_ARIA);
-  setControlLabel(el.ctrlSwitch, S.CTRL_SWITCH);
   el.btnCopy.textContent = S.BTN_COPY;
   el.btnScanAgain.textContent = S.BTN_SCAN_AGAIN;
   el.historyTitle.textContent = S.HISTORY_TITLE;

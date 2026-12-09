@@ -471,3 +471,5 @@ Unverified:
 - VoiceOver/TalkBack announcements, 200% text zoom and forced colors were not tested.
 - The upstream license of the eng traineddata is not stated in the npm package. The README names Tesseract's tessdata (Apache-2.0) as the usual source without confirmation.
 - Whether GitHub Pages or Cloudflare serves `eng.traineddata.gz` with `Content-Encoding: gzip` was not checked. tesseract.js accepts both gzipped and plain data.
+
+Switch removed, copy updated.
