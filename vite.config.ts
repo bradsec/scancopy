@@ -1,4 +1,5 @@
 import { defineConfig, type Plugin } from "vite";
+import { APP_NAME } from "./src/app-name.ts";
 import { DOC_TITLE, META_DESC } from "./src/strings.ts";
 
 function escapeHtml(text: string): string {
@@ -16,8 +17,9 @@ function appStrings(): Plugin {
     name: "app-strings",
     transformIndexHtml(html) {
       return html
-        .replace("%DOC_TITLE%", escapeHtml(DOC_TITLE))
-        .replace("%META_DESC%", escapeHtml(META_DESC));
+        .replaceAll("%APP_NAME%", escapeHtml(APP_NAME))
+        .replaceAll("%DOC_TITLE%", escapeHtml(DOC_TITLE))
+        .replaceAll("%META_DESC%", escapeHtml(META_DESC));
     },
   };
 }
