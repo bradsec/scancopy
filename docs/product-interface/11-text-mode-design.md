@@ -26,7 +26,7 @@ Designing: scanner and pattern setup for one-handed phone users extracting a pri
 - F9 | Match on two consecutive reads: freeze, outline the chosen text box, beep, vibrate, attempt copy, save History, and show the result. Pick the match nearest the guide center when several qualify. Confidence HIGH: fixed brief.
 - F10 | Scan again returns to Text with the same pattern. Switching to Barcode keeps the pattern for the next Text session and leaves Barcode behavior intact. Confidence HIGH: brief and persistence decision.
 - F11 | Opening History pauses recognition. Closing it returns to the prior mode; a text row copies its value as existing rows do. Confidence HIGH: existing flow.
-- F12 | Starts with matches the entered letters followed by the full contiguous letter/digit run, unless total length limits it. Exactly digits matches a whole numeric token of the specified length. Confidence HIGH: fixed pattern definitions and T1/T2.
+- F12 | Starts with matches a case-sensitive alphanumeric prefix followed by at least one more letter or digit. The optional total length must match the whole word. Exactly digits matches a whole numeric token of the specified length. Confidence HIGH: fixed pattern definitions and T1/T2.
 
 ## 3. Layout and hierarchy
 
@@ -37,7 +37,7 @@ Designing: scanner and pattern setup for one-handed phone users extracting a pri
 - L5 | Text's active-pattern summary sits below the status pill as non-interactive `type-small` camera chrome: `Looking for {pattern}`. Hide it while the setup panel is open; keep Barcode's top area unchanged. Confidence MED: repeats the criterion near the aim area.
 - L6 | Text guide: four existing 28px corners at 4px, width `min(90vw, 420px)`, height 112px, center at 42% of available camera height; crop OCR to this band. Barcode retains its 78vw, max-360px, 0.75-aspect guide and full-frame decode. Confidence MED: line-shaped guide reflects the actual crop.
 - L7 | Pattern panel uses `surface`, `radius-sheet`, `shadow-sheet` over video. Top: heading `Choose a pattern`, an OCR loading progress line when needed, then recent rows if present; then Starts with and Exactly digits choices; Advanced custom regex last. Bottom: Cancel or Use pattern, with one primary action in each state. Confidence MED: common choices appear before syntax.
-- L8 | Form view replaces the list within the same panel. Starts with has persistent `Letters` label and optional `Total length`; Exactly digits has `Number of digits`; Custom has `Regular expression`. Keep Cancel secondary and Use pattern primary in a bottom action row. Confidence MED: no nested sheet.
+- L8 | Form view replaces the list within the same panel. Starts with has a persistent `Prefix` label and optional `Total length`. Exactly digits has `Number of digits`. Custom has `Regular expression`. Keep Cancel secondary and Use pattern primary in a bottom action row. Confidence MED: no nested sheet.
 - L9 | Each recent row shows the human label plus separate Edit and Remove buttons. Tapping the label activates it; Edit opens its populated form; Remove asks for confirmation in the panel's action row before deletion. The active pattern cannot vanish silently: removing it returns to setup, with scanning paused, unless another valid pattern is selected. Confidence MED: guards accidental loss.
 - L10 | Result sheet keeps existing order and action placement: `Text` format tag, value label, `Pattern: {pattern}` meta, copy status, Copy and Scan again. The text outline follows the selected OCR box when available; otherwise omit it as the barcode result does. Confidence HIGH: locked result pattern.
 - L11 | Text History row keeps the existing value line and tap-to-copy behavior; meta reads `Text · {pattern} · {time}` and wraps below the value if needed. Barcode rows do not change. Confidence MED: preserves type, criterion, and time without truncating the criterion from accessibility text.
@@ -134,8 +134,8 @@ English, plain and direct. `{pattern}` is a human label such as `Starts with QP`
 | PATTERN_DIGITS | Choice | Exactly digits |
 | PATTERN_ADVANCED | Disclosure | Advanced |
 | PATTERN_CUSTOM | Advanced choice | Custom pattern |
-| PATTERN_LETTERS | Field label | Letters |
-| PATTERN_LETTERS_HELP | Field help | Enter the letters before the number. |
+| PATTERN_LETTERS | Field label | Prefix |
+| PATTERN_LETTERS_HELP | Field help | Matches the start of a word (case-sensitive). |
 | PATTERN_TOTAL_LENGTH | Optional field label | Total length (optional) |
 | PATTERN_TOTAL_LENGTH_HELP | Field help | Count letters and digits together. |
 | PATTERN_DIGIT_COUNT | Field label | Number of digits |
@@ -151,9 +151,9 @@ English, plain and direct. `{pattern}` is a human label such as `Starts with QP`
 | PATTERN_REMOVE_CONFIRM | Confirmation | Remove {pattern} from recent patterns? |
 | PATTERN_REMOVE_CANCEL | Confirmation action | Cancel |
 | PATTERN_REMOVE_OK | Confirmation action | Remove |
-| PATTERN_ERROR_LETTERS | Inline error | Enter letters only. |
+| PATTERN_ERROR_LETTERS | Inline error | Enter a prefix using letters or digits. |
 | PATTERN_ERROR_DIGITS | Inline error | Enter a number of digits. |
-| PATTERN_ERROR_LENGTH | Inline error | Total length must be longer than the letters. |
+| PATTERN_ERROR_LENGTH | Inline error | Total length must be longer than the prefix. |
 | PATTERN_ERROR_RANGE | Inline error | Enter a length from {min} to {max}. |
 | PATTERN_ERROR_REGEX_EMPTY | Inline error | Enter a regular expression. |
 | PATTERN_ERROR_REGEX_INVALID | Inline error | This regular expression isn't valid. Check the symbols. |

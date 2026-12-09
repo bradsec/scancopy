@@ -78,8 +78,8 @@ function regexProblem(source: string): PatternError | null {
 
 export function buildPattern(input: PatternInput): BuildResult {
   if (input.kind === "starts") {
-    const letters = input.letters.trim().toUpperCase();
-    if (!/^[A-Z]+$/.test(letters) || letters.length >= LENGTH_MAX) return { ok: false, error: "letters" };
+    const letters = input.letters.trim();
+    if (!/^[A-Za-z0-9]+$/.test(letters) || letters.length >= LENGTH_MAX) return { ok: false, error: "letters" };
     if (input.length.trim() === "") return { ok: true, pattern: { kind: "starts", letters } };
     const length = parseLength(input.length);
     if (length === null || !inRange(length)) return { ok: false, error: "range" };
@@ -145,11 +145,9 @@ function matchWord(pattern: Pattern & { kind: "starts" | "digits" }, text: strin
     }
     const prefixLength = pattern.letters.length;
     if (token.length <= prefixLength) continue;
-    if (token.slice(0, prefixLength).toUpperCase() !== pattern.letters) continue;
+    if (!token.startsWith(pattern.letters)) continue;
     if (pattern.length && token.length !== pattern.length) continue;
-    const suffix = token.slice(prefixLength);
-    if (!/^[0-9OIlSB]+$/.test(suffix)) continue;
-    return token.slice(0, prefixLength) + suffix.replace(/[OIlSB]/g, (ch) => DIGIT_LOOKALIKES[ch]);
+    return pattern.letters + normalizeDigits(token.slice(prefixLength));
   }
   return null;
 }
