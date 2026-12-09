@@ -31,7 +31,7 @@ export const S = {
   H1_SCANNER: "Scanner",
 
   START_TITLE: "Scan a barcode or text. Copy it.",
-  START_BODY: "Barcodes, QR codes, or a code in printed text, like QP123456789.",
+  START_BODY: "Barcodes, QR codes, or a code in printed text.",
   START_PRIVACY: "The camera image stays on this device.",
   START_BTN: "Start camera",
   START_BTN_BUSY: "Starting camera",
