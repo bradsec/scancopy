@@ -4,16 +4,19 @@ export interface HistoryEntry {
   value: string;
   format: string;
   time: number;
+  // Text-mode entries only: the human label of the pattern that matched.
+  pattern?: string;
 }
 
 // Not derived from the app name, so a rename keeps existing history.
+// Storage keys predate the scancopy rename; keep them for existing user data.
 const STORAGE_KEY = "scan-history-v1";
 export const HISTORY_CAP = 50;
 
-function getStorage(): Storage | null {
+export function getStorage(): Storage | null {
   try {
     const storage = window.localStorage;
-    const probe = `${STORAGE_KEY}:probe`;
+    const probe = "storage-probe";
     storage.setItem(probe, "1");
     storage.removeItem(probe);
     return storage;
@@ -29,6 +32,7 @@ function isEntry(item: unknown): item is HistoryEntry {
     typeof entry.value === "string" &&
     typeof entry.format === "string" &&
     typeof entry.time === "number" &&
+    (entry.pattern === undefined || typeof entry.pattern === "string") &&
     // Finite numbers outside the Date range would make formatting throw.
     !Number.isNaN(new Date(entry.time).getTime())
   );
@@ -53,11 +57,12 @@ export class ScanHistory {
     return this.#entries.length;
   }
 
-  add(value: string, format: string, time = Date.now()): void {
+  add(value: string, format: string, time = Date.now(), pattern?: string): void {
     // A repeat scan of the same code moves it to the top instead of
     // filling the list with duplicates.
     const rest = this.#entries.filter((e) => e.value !== value || e.format !== format);
-    this.#entries = [{ value, format, time }, ...rest].slice(0, HISTORY_CAP);
+    const entry: HistoryEntry = pattern === undefined ? { value, format, time } : { value, format, time, pattern };
+    this.#entries = [entry, ...rest].slice(0, HISTORY_CAP);
     this.#write();
   }
 

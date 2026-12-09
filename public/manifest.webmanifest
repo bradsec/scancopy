@@ -1,6 +1,6 @@
 {
-  "name": "barcoda",
-  "short_name": "barcoda",
+  "name": "scancopy",
+  "short_name": "scancopy",
   "description": "Scan a barcode with your phone camera and copy its text. Works offline in your browser. Nothing leaves your device.",
   "id": "./",
   "start_url": "./",

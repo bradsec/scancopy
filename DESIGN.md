@@ -1,6 +1,6 @@
 # DESIGN
 
-Locked design system for barcoda. Design within it; propose changes here
+Locked design system for scancopy. Design within it; propose changes here
 before building something that departs from it. Product truth (audience,
 job, voice, constraints) lives in PRODUCT.md. Full rationale, wireframes,
 and the interface-strings table: docs/product-interface/01-uiuxdesigner.md.
@@ -26,7 +26,7 @@ and the interface-strings table: docs/product-interface/01-uiuxdesigner.md.
 
 | Token | Value |
 |---|---|
-| `app-name` | `barcoda` (all lowercase; the only place the name is defined; strings use `{appName}`) |
+| `app-name` | `scancopy` (all lowercase; the only place the name is defined; strings use `{appName}`) |
 
 ### Color roles
 
@@ -132,6 +132,11 @@ instant color change. Haptic vibration still fires (not visual motion).
 - Viewfinder guide: 78vw wide (max 360px), 0.75 aspect (height = 0.75 x
   width), centered horizontally, vertical center at 42% of viewport
   height. It is a guide only: decode the full frame.
+- Text guide (Text mode): `min(90vw, 420px)` wide by 112px tall, same
+  centering. OCR reads only this band.
+- Under 560px height, the guide keeps its width and shrinks only its
+  height so it clears the Barcode/Text controls; the Pattern control and
+  the mode switch sit side by side in one row.
 
 ## Components
 
@@ -181,6 +186,30 @@ All interactive targets at least 48 x 48 CSS px (WCAG 2.2 SC 2.5.8 needs
 - **Confirm bar**: replaces the history action row in place: question
   text, then Cancel (secondary) and Clear (secondary with `error` label
   and border).
+- **Mode switch** (Barcode | Text): two native buttons in a 320px-capped
+  segmented control above the camera bar, camera-chrome fill, each at
+  least 48px tall. Selected: `accent` fill, `on-accent` label and edge,
+  `aria-pressed="true"`.
+- **Pattern control** (Text mode only): full-width 48px camera control
+  above the mode switch, camera-chrome fill, white `type-body` 600 label
+  "Pattern: {pattern}" clamped to 2 lines; the accessible name holds the
+  full pattern. Replaced by "Try again" when the text scanner failed to
+  load.
+- **Pattern summary**: non-interactive camera chrome below the status
+  pill, "Looking for {pattern}", hidden while the panel or result is open.
+- **OCR progress bar**: 6px determinate bar, shown only while the loader
+  reports progress; `accent` on camera chrome, `accent-edge` on the panel.
+- **Pattern panel**: result-sheet style (`surface`, `radius-sheet`,
+  `shadow-sheet`, 85dvh cap, internal scroll). Heading, load status,
+  Recent rows (label button plus Edit and Remove tertiary buttons), Starts
+  with and Exactly digits choices, an Advanced disclosure holding Custom
+  pattern. Forms replace the list in place; fields have persistent labels,
+  help text, and `error` text tied to the field. Remove confirms in the
+  action row.
+- **Text result**: format tag "Text", value label, then `type-small`
+  `text-muted` "Pattern: {pattern}" above the status line. The outline is
+  the matched word box padded 6px. Text-mode guide corners carry a soft
+  dark drop shadow so they stay visible on white paper.
 - **Message screen** (start, errors, paused): `bg`, wordmark top-left
   (`type-body` 600, plain text), headline `type-title`, body `type-body`
   max 34ch, actions pinned to the bottom (primary above tertiary).
@@ -201,8 +230,16 @@ All interactive targets at least 48 x 48 CSS px (WCAG 2.2 SC 2.5.8 needs
 - Every screen has a single h1 (visually hidden on the camera screen).
 - Programmatic focus stays in place; visible focus rings follow keyboard
   input and clear after pointer input.
+- Text mode never scans without a valid active pattern. A custom regex
+  that matches empty text or any single character is refused. Removing
+  the active pattern pauses Text scanning. Progress shows a percentage
+  only when the loader reports one. OCR files load from this site only.
 
 ## Open items
+
+- Text mode: accepted ranges (1 to 64 chosen), regex constructs, loader
+  progress granularity (stage-based, not bytes), and device fit need
+  engineering and user validation.
 
 - History cap: proposed 50 entries, TBD by product owner.
 - Platform permission-recovery wording (iPhone and Android settings

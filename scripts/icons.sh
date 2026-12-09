@@ -23,7 +23,7 @@ cat > "$og_svg" <<'SVG'
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="630" viewBox="0 0 1200 630">
   <rect width="1200" height="630" fill="#F6F6F3"/>
   <image x="110" y="135" width="360" height="360" xlink:href="icons/icon.svg"/>
-  <text x="520" y="300" fill="#16181A" font-family="DejaVu Sans, sans-serif" font-size="96" font-weight="700">barcoda</text>
+  <text x="520" y="300" fill="#16181A" font-family="DejaVu Sans, sans-serif" font-size="96" font-weight="700">scancopy</text>
   <text x="525" y="370" fill="#16181A" font-family="DejaVu Sans, sans-serif" font-size="29">Scan a barcode. Copy its text.</text>
 </svg>
 SVG

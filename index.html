@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#F6F6F3" media="(prefers-color-scheme: light)" />
@@ -16,14 +16,14 @@
     <meta property="og:type" content="website" />
     <meta property="og:title" content="%DOC_TITLE%" />
     <meta property="og:description" content="%META_DESC%" />
-    <meta property="og:url" content="https://bradsec.github.io/barcoda/" />
-    <meta property="og:image" content="https://bradsec.github.io/barcoda/og-image.png" />
+    <meta property="og:url" content="https://bradsec.github.io/scancopy/" />
+    <meta property="og:image" content="https://bradsec.github.io/scancopy/og-image.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="%APP_NAME% barcode icon. Scan a barcode. Copy its text." />
     <meta property="og:site_name" content="%APP_NAME%" />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="canonical" href="https://bradsec.github.io/barcoda/" />
+    <link rel="canonical" href="https://bradsec.github.io/scancopy/" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png" />
@@ -95,24 +95,40 @@
           </div>
         </div>
         <p id="pill" class="pill"></p>
-        <div class="camera-bar">
-          <div class="slot">
-            <button id="ctrl-light" class="cam-ctrl" type="button" aria-pressed="false" hidden>
-              <span class="cam-ctrl-circle"><svg class="icon" aria-hidden="true"><use href="#i-light" /></svg></span>
-              <span class="cam-ctrl-label" aria-hidden="true"></span>
+        <div id="text-status" class="text-status" hidden>
+          <p id="pattern-summary" class="pattern-summary" hidden></p>
+          <progress id="ocr-progress" class="ocr-progress" max="100" hidden></progress>
+        </div>
+        <div class="camera-bottom">
+          <div class="mode-row">
+            <button id="ctrl-pattern" class="pattern-ctrl" type="button" hidden>
+              <span id="ctrl-pattern-label" class="pattern-ctrl-label" aria-hidden="true"></span>
             </button>
+            <button id="btn-ocr-retry" class="pattern-ctrl" type="button" hidden></button>
+            <div class="mode-switch">
+              <button id="mode-barcode" class="mode-btn" type="button" aria-pressed="true"></button>
+              <button id="mode-text" class="mode-btn" type="button" aria-pressed="false"></button>
+            </div>
           </div>
-          <div class="slot">
-            <button id="ctrl-history" class="cam-ctrl" type="button">
-              <span class="cam-ctrl-circle"><svg class="icon" aria-hidden="true"><use href="#i-history" /></svg></span>
-              <span class="cam-ctrl-label" aria-hidden="true"></span>
-            </button>
-          </div>
-          <div class="slot">
-            <button id="ctrl-switch" class="cam-ctrl" type="button" hidden>
-              <span class="cam-ctrl-circle"><svg class="icon" aria-hidden="true"><use href="#i-switch" /></svg></span>
-              <span class="cam-ctrl-label" aria-hidden="true"></span>
-            </button>
+          <div class="camera-bar">
+            <div class="slot">
+              <button id="ctrl-light" class="cam-ctrl" type="button" aria-pressed="false" hidden>
+                <span class="cam-ctrl-circle"><svg class="icon" aria-hidden="true"><use href="#i-light" /></svg></span>
+                <span class="cam-ctrl-label" aria-hidden="true"></span>
+              </button>
+            </div>
+            <div class="slot">
+              <button id="ctrl-history" class="cam-ctrl" type="button">
+                <span class="cam-ctrl-circle"><svg class="icon" aria-hidden="true"><use href="#i-history" /></svg></span>
+                <span class="cam-ctrl-label" aria-hidden="true"></span>
+              </button>
+            </div>
+            <div class="slot">
+              <button id="ctrl-switch" class="cam-ctrl" type="button" hidden>
+                <span class="cam-ctrl-circle"><svg class="icon" aria-hidden="true"><use href="#i-switch" /></svg></span>
+                <span class="cam-ctrl-label" aria-hidden="true"></span>
+              </button>
+            </div>
           </div>
         </div>
       </main>
@@ -124,6 +140,7 @@
           <span id="result-format"></span>
         </h2>
         <textarea id="result-value" class="value-label" rows="1" readonly aria-labelledby="result-heading" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+        <p id="result-pattern" class="small muted" hidden></p>
         <p id="result-status" class="status-line">
           <svg class="icon icon-sm" aria-hidden="true"><use id="result-status-icon" href="#i-check" /></svg>
           <span id="result-status-text"></span>
@@ -160,6 +177,69 @@
           <div class="action-row">
             <button id="btn-cancel-clear" class="btn btn-secondary" type="button"></button>
             <button id="btn-confirm-clear" class="btn btn-secondary btn-danger" type="button"></button>
+          </div>
+        </div>
+      </dialog>
+      <dialog id="patterns" class="sheet pattern-sheet" aria-labelledby="patterns-title">
+        <div id="patterns-live" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
+        <h2 id="patterns-title" class="sheet-heading" tabindex="-1"></h2>
+        <div id="patterns-load" class="pattern-load" hidden>
+          <p id="patterns-load-text" class="small muted"></p>
+          <progress id="patterns-progress" class="ocr-progress" max="100" hidden></progress>
+        </div>
+        <div class="pattern-scroll">
+          <div id="patterns-list" class="pattern-list">
+            <p id="patterns-off" class="small muted" hidden></p>
+            <section id="recent-section" class="pattern-group" aria-labelledby="recent-title">
+              <h3 id="recent-title" class="group-title"></h3>
+              <p id="recent-empty" class="small muted" hidden></p>
+              <ul id="recent-list" class="recent-list"></ul>
+            </section>
+            <div class="pattern-group">
+              <button id="choose-starts" class="btn btn-secondary choice" type="button"></button>
+              <button id="choose-digits" class="btn btn-secondary choice" type="button"></button>
+              <details id="advanced" class="advanced">
+                <summary id="advanced-summary"></summary>
+                <button id="choose-custom" class="btn btn-secondary choice" type="button"></button>
+              </details>
+            </div>
+          </div>
+          <form id="pattern-form" class="pattern-form" novalidate hidden>
+            <h3 id="form-title" class="group-title"></h3>
+            <div id="field-letters" class="field">
+              <label for="input-letters"></label>
+              <input id="input-letters" type="text" maxlength="63" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="help-letters error-letters" />
+              <p id="help-letters" class="small muted"></p>
+              <p id="error-letters" class="field-error small" hidden></p>
+            </div>
+            <div id="field-length" class="field">
+              <label for="input-length"></label>
+              <input id="input-length" type="text" inputmode="numeric" maxlength="3" autocomplete="off" aria-describedby="help-length error-length" />
+              <p id="help-length" class="small muted"></p>
+              <p id="error-length" class="field-error small" hidden></p>
+            </div>
+            <div id="field-digits" class="field">
+              <label for="input-digits"></label>
+              <input id="input-digits" type="text" inputmode="numeric" maxlength="3" autocomplete="off" aria-describedby="error-digits" />
+              <p id="error-digits" class="field-error small" hidden></p>
+            </div>
+            <div id="field-regex" class="field">
+              <label for="input-regex"></label>
+              <input id="input-regex" class="mono" type="text" maxlength="200" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="help-regex error-regex" />
+              <p id="help-regex" class="small muted"></p>
+              <p id="error-regex" class="field-error small" hidden></p>
+            </div>
+          </form>
+        </div>
+        <div id="patterns-actions" class="action-row">
+          <button id="btn-patterns-cancel" class="btn btn-secondary" type="button"></button>
+          <button id="btn-pattern-use" class="btn btn-primary" type="submit" form="pattern-form" hidden></button>
+        </div>
+        <div id="patterns-confirm" class="pattern-confirm" hidden>
+          <p id="patterns-confirm-text" class="confirm-text"></p>
+          <div class="action-row">
+            <button id="btn-remove-cancel" class="btn btn-secondary" type="button"></button>
+            <button id="btn-remove-ok" class="btn btn-secondary btn-danger" type="button"></button>
           </div>
         </div>
       </dialog>

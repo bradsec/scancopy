@@ -327,6 +327,21 @@ html:not(.keyboard-input) :focus-visible {
     --vf-width: min(78vw, 360px, 80vh);
   }
 }
+/* Text mode: a line-shaped guide; OCR reads only this band. */
+.camera[data-mode="text"] .viewfinder {
+  --vf-width: min(90vw, 420px);
+  height: 112px;
+}
+/* Under 560px the Barcode/Text controls take part of the bottom; only the
+   guide's height shrinks so its bottom edge clears them (DESIGN.md D3). */
+@media (max-height: 559px) {
+  .viewfinder {
+    height: min(calc(var(--vf-width) * 0.75), calc(116vh - 336px));
+  }
+  .camera[data-mode="text"] .viewfinder {
+    height: min(112px, calc(116vh - 336px));
+  }
+}
 
 .corner {
   position: absolute;
@@ -408,12 +423,20 @@ html:not(.keyboard-input) :focus-visible {
   display: none;
 }
 
-.camera-bar {
+/* Holds the Text-mode controls above the camera bar, so both stay in the
+   thumb zone whatever height the bar takes. */
+.camera-bottom {
   position: absolute;
   left: 50%;
+  bottom: 0;
   width: min(100%, 480px);
   transform: translateX(-50%);
-  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.camera-bar {
+  width: 100%;
   display: flex;
   justify-content: center;
   gap: var(--space-6);
@@ -847,4 +870,334 @@ dialog.closing::backdrop {
   margin: var(--space-3) var(--pad-right) var(--space-3) var(--pad-left);
   font-size: 1.0625rem;
   line-height: 1.5rem;
+}
+
+/* Text mode: camera chrome */
+.text-status {
+  position: absolute;
+  top: calc(var(--safe-top) + 44px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  width: max-content;
+  max-width: calc(100% - 2 * var(--space-4));
+}
+.pattern-summary {
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--chrome-fill);
+  color: #fff;
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.ocr-progress {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: min(60vw, 240px);
+  height: 6px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.35);
+  color: var(--accent);
+}
+.ocr-progress::-webkit-progress-bar {
+  background: rgba(255, 255, 255, 0.35);
+}
+.ocr-progress::-webkit-progress-value {
+  background: var(--accent);
+}
+.ocr-progress::-moz-progress-bar {
+  background: var(--accent);
+}
+.mode-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: min(100%, 320px + var(--space-4) + var(--space-4));
+  padding: 0 var(--pad-right) 0 var(--pad-left);
+}
+.pattern-ctrl {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  padding: var(--space-2) var(--space-4);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--chrome-fill);
+  color: #fff;
+  font-size: 1.0625rem;
+  line-height: 1.5rem;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+}
+.pattern-ctrl-label {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.mode-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border-radius: var(--radius-control);
+  background: var(--chrome-fill);
+}
+.mode-btn {
+  min-height: 48px;
+  padding: 0 var(--space-3);
+  border: 1.5px solid transparent;
+  border-radius: calc(var(--radius-control) - var(--space-1));
+  background: transparent;
+  color: #fff;
+  font-size: 1.0625rem;
+  line-height: 1.5rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) linear;
+}
+.mode-btn[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--on-accent);
+  color: var(--on-accent);
+}
+@media (hover: hover) {
+  .pattern-ctrl:hover,
+  .mode-btn[aria-pressed="false"]:hover {
+    background: rgba(0, 0, 0, 0.7);
+  }
+}
+.pattern-ctrl:active,
+.mode-btn[aria-pressed="false"]:active {
+  background: rgba(0, 0, 0, 0.8);
+}
+.keyboard-input .pattern-ctrl:focus-visible,
+.keyboard-input .mode-btn:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 0;
+  box-shadow: 0 0 0 5px #000;
+}
+.camera-bottom .camera-bar {
+  padding-top: var(--space-2);
+}
+@media (max-height: 559px) {
+  .mode-row {
+    flex-direction: row;
+    align-items: stretch;
+  }
+  .mode-row > * {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+}
+
+/* Text mode: pattern panel */
+.pattern-sheet[open] {
+  gap: var(--space-4);
+}
+.sheet-heading {
+  font-size: 1.25rem;
+  line-height: 1.625rem;
+  font-weight: 600;
+}
+.pattern-load {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.pattern-load .ocr-progress {
+  width: 100%;
+  background: var(--divider);
+}
+.pattern-load .ocr-progress::-webkit-progress-bar {
+  background: var(--divider);
+}
+.pattern-load .ocr-progress::-webkit-progress-value {
+  background: var(--accent-edge);
+}
+.pattern-load .ocr-progress::-moz-progress-bar {
+  background: var(--accent-edge);
+}
+.pattern-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Room for focus rings inside the scroll box. */
+  margin: 0 calc(-1 * var(--space-1));
+  padding: var(--space-1);
+}
+.pattern-list,
+.pattern-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+.pattern-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.group-title {
+  margin: 0;
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.recent-list {
+  list-style: none;
+  padding: 0;
+  border-top: 1px solid var(--divider);
+}
+.recent-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  padding: var(--space-1) 0;
+  border-bottom: 1px solid var(--divider);
+}
+.recent-use {
+  flex: 1 1 12rem;
+  min-width: 0;
+  min-height: 48px;
+  padding: var(--space-2) 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-size: 1.0625rem;
+  line-height: 1.5rem;
+  font-weight: 600;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.recent-use[aria-current="true"]::after {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-left: var(--space-2);
+  border-radius: 50%;
+  background: var(--accent-edge);
+  vertical-align: middle;
+}
+.recent-actions {
+  display: flex;
+  gap: var(--space-1);
+  margin-left: auto;
+}
+.recent-actions .btn {
+  width: auto;
+  min-height: 48px;
+  padding: 0 var(--space-3);
+  font-size: 0.9375rem;
+}
+.choice {
+  justify-content: flex-start;
+  min-height: 48px;
+}
+.advanced > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  list-style: none;
+  min-height: 48px;
+  font-size: 1.0625rem;
+  line-height: 1.5rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.advanced > summary::-webkit-details-marker {
+  display: none;
+}
+/* Disclosure chevron: points right when closed, down when open. */
+.advanced > summary::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  margin: 0 var(--space-1);
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+.advanced[open] > summary::before {
+  transform: rotate(45deg);
+}
+.advanced[open] > .choice {
+  margin-top: var(--space-3);
+}
+.pattern-sheet .action-row:has(> .btn[hidden]) {
+  grid-template-columns: 1fr;
+}
+/* White corners vanish on white paper; a soft edge keeps the text guide
+   visible. Barcode mode keeps its plain corners. */
+.camera[data-mode="text"] .corner {
+  filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, 0.7));
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.field label {
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  font-weight: 600;
+}
+.field input {
+  width: 100%;
+  min-height: 48px;
+  padding: var(--space-2) var(--space-3);
+  border: 1.5px solid var(--border-control);
+  border-radius: var(--radius-label);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 1.0625rem;
+  line-height: 1.5rem;
+}
+.field input.mono {
+  font-family: var(--font-mono);
+}
+.field input[aria-invalid="true"] {
+  border-color: var(--error);
+}
+.field-error {
+  color: var(--error);
+}
+.pattern-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+@media (forced-colors: active) {
+  .mode-btn,
+  .pattern-ctrl,
+  .field input {
+    border: 1.5px solid ButtonText;
+  }
+  .mode-btn[aria-pressed="true"] {
+    outline: 3px solid Highlight;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mode-btn,
+  .advanced > summary::before {
+    transition: none;
+  }
 }

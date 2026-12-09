@@ -31,9 +31,15 @@ const csp = readFileSync(join(root, "public/_headers"), "utf8")
   .join(":")
   .trim();
 
-const videoFile = join(tmpdir(), "barcoda-ean13.y4m");
+const videoFile = join(tmpdir(), "scancopy-ean13.y4m");
 if (!existsSync(videoFile)) {
   execFileSync("python3", [join(root, "scripts/make-test-video.py"), videoFile]);
+}
+
+// Text mode reads a printed line, "Report QP123456789 ref 55".
+const textVideoFile = join(tmpdir(), "scancopy-text-line.y4m");
+if (!existsSync(textVideoFile)) {
+  execFileSync("python3", [join(root, "scripts/make-text-video.py"), textVideoFile]);
 }
 
 mkdirSync(outDir, { recursive: true });
@@ -77,6 +83,28 @@ const seedHistory = () => {
       { value: "96385074", format: "ean_8", time: at(12, 11, 5) },
     ]),
   );
+};
+
+// Recent Text-mode patterns. With no last pattern, entering Text mode opens
+// the pattern panel; seedActivePattern makes "Starts with QP" active.
+const seedPatterns = () => {
+  localStorage.setItem(
+    "text-patterns-v1",
+    JSON.stringify({
+      recent: [
+        { kind: "starts", letters: "QP" },
+        { kind: "digits", count: 9 },
+        { kind: "starts", letters: "PN", length: 10 },
+        { kind: "custom", source: "INV-[0-9]{6}" },
+      ],
+      last: null,
+    }),
+  );
+};
+const seedActivePattern = () => {
+  const data = JSON.parse(localStorage.getItem("text-patterns-v1"));
+  data.last = data.recent[0];
+  localStorage.setItem("text-patterns-v1", JSON.stringify(data));
 };
 
 const rejectClipboard = () => {
@@ -160,7 +188,12 @@ async function checkLayout(page, kind) {
 const baseArgs = ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"];
 let plainCamera;
 let barcodeCamera;
+let textCamera;
 try {
+  textCamera = await chromium.launch({
+    executablePath,
+    args: [...baseArgs, `--use-file-for-fake-video-capture=${textVideoFile}`],
+  });
   plainCamera = await chromium.launch({ executablePath, args: baseArgs });
   barcodeCamera = await chromium.launch({
     executablePath,
@@ -366,7 +399,74 @@ try {
     await checkLayout(page, "result");
     await context.close();
   }
+
+  // Text mode: pattern panel, scanning, a match, and History with a Text row.
+  const textShots = async (scheme, device, prefix) => {
+    const name = (n, state) => (prefix ? `${prefix}text-${state}-${scheme}.png` : `${n}-text-${state}-${scheme}.png`);
+    {
+      const { context, page } = await newPage(plainCamera, scheme, { init: [seedPatterns], device });
+      await startCamera(page);
+      await page.locator("#mode-text").click();
+      await page.locator("#patterns[open]").waitFor();
+      await shot(page, name("09", "patterns"));
+      await page.getByRole("button", { name: "Use Starts with QP" }).click();
+      await page.locator("#pill", { hasText: "Point at text" }).waitFor({ timeout: 30000 });
+      await shot(page, name("10", "scanning"));
+      const chrome = await page.evaluate(() => ({
+        summary: document.querySelector("#pattern-summary").textContent,
+        pattern: document.querySelector("#ctrl-pattern").getAttribute("aria-label"),
+        pressed: document.querySelector("#mode-text").getAttribute("aria-pressed"),
+        targets: [...document.querySelectorAll(".mode-btn, #ctrl-pattern")].every(
+          (b) => b.getBoundingClientRect().height >= 48,
+        ),
+        bottom: document.querySelector("#ctrl-history").getBoundingClientRect().bottom <= innerHeight,
+      }));
+      if (chrome.summary !== "Looking for Starts with QP" || chrome.pressed !== "true" || !chrome.targets || !chrome.bottom ||
+        chrome.pattern !== "Change text pattern. Current pattern: Starts with QP") {
+        problems.push(`${prefix || "iphone-"}${scheme} text chrome: ${JSON.stringify(chrome)}`);
+      }
+      // An empty-matching custom pattern is refused inline.
+      await page.locator("#ctrl-pattern").click();
+      await page.locator("#advanced-summary").click();
+      await page.locator("#choose-custom").click();
+      await page.locator("#input-regex").fill("[0-9]*");
+      await page.locator("#btn-pattern-use").click();
+      const error = await page.locator("#error-regex").textContent();
+      const focused = await page.evaluate(() => document.activeElement?.id);
+      if (!error.includes("matches empty") || focused !== "input-regex") {
+        problems.push(`${prefix || "iphone-"}${scheme}: regex error ${JSON.stringify(error)}, focus ${focused}`);
+      }
+      await context.close();
+    }
+    {
+      const { context, page } = await newPage(textCamera, scheme, {
+        init: [seedHistory, seedPatterns, seedActivePattern],
+        clipboard: true,
+        device,
+      });
+      await startCamera(page);
+      await page.locator("#mode-text").click();
+      await page.locator("#result[open]").waitFor({ timeout: 60000 });
+      await page.locator("#result-status[data-state='copied']").waitFor();
+      const value = await page.locator("#result-value").inputValue();
+      const clip = await page.evaluate(() => navigator.clipboard.readText());
+      if (value !== "QP123456789" || clip !== value) problems.push(`${prefix || "iphone-"}${scheme}: text result ${value}, clipboard ${clip}`);
+      await shot(page, name("11", "result"));
+      await checkLayout(page, "result");
+      await page.locator("#btn-scan-again").click();
+      await page.locator("#result:not([open])").waitFor({ state: "attached" });
+      await page.locator("#ctrl-history").click();
+      await page.locator("#history[open]").waitFor();
+      const meta = await page.locator(".row-meta").first().textContent();
+      if (!meta.startsWith("Text · Starts with QP · ")) problems.push(`${prefix || "iphone-"}${scheme}: history meta ${meta}`);
+      await shot(page, name("12", "history"));
+      await context.close();
+    }
+  };
+  for (const scheme of ["light", "dark"]) await textShots(scheme, iphone, "");
+  await textShots("dark", { ...ipad, viewport: landscape }, "tablet-ipad-landscape-");
 } finally {
+  await textCamera?.close();
   await plainCamera?.close();
   await barcodeCamera?.close();
   server.kill();

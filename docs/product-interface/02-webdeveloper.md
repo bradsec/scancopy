@@ -1,5 +1,7 @@
 # 02: Web developer (barcoda)
 
+The app was renamed scancopy; this document keeps its historical name references.
+
 Inputs: 00-brief.md, DESIGN.md, 01-uiuxdesigner.md, existing scaffold.
 Interface strings come verbatim from the 01 strings table, in `src/strings.ts`.
 
@@ -354,3 +356,118 @@ Verification: `rtk npm run build` exited 0. `scripts/screens.mjs` captured 31 sc
 Sources accessed 2026-12-10: [Apple Safari HTML Reference, Supported Meta Tags, iOS web app scope](https://developer.apple.com/library/archive/documentation/AppleApplications/Reference/SafariHTMLRef/Articles/MetaTags.html); [W3C, Understanding WCAG 2.2 SC 2.4.13 Focus Appearance](https://www.w3.org/WAI/WCAG22/Understanding/focus-appearance). The W3C page supports preserving a visible keyboard focus indicator, not suppressing pointer focus globally.
 
 The History header uses the title type scale, row-aligned padding, a quieter count, and a surface divider with existing theme tokens.
+
+## Text mode
+
+### 1. Orientation
+
+Text mode (10-text-mode-brief.md T1 to T6, 11-text-mode-design.md) adds OCR next to barcode scanning. A Barcode | Text switch sits above the camera bar. In Text mode the app reads the line-shaped guide with tesseract.js and copies the word nearest the guide centre that matches the active pattern. A value must match on two reads in a row. Barcode decoding, its result flow, and the camera Switch handler are unchanged.
+
+### 2. Findings and design decisions
+
+- Coordinator decisions applied: lengths 1 to 64; custom regex is case-sensitive, has no delimiters or flags, and is capped at 200 characters; a percentage shows only when the loader reports progress.
+- Progress: tesseract.js reports 0-to-1 progress for four load stages (core, init, traineddata, API), not bytes. The percentage is (finished stages + current stage value) / 4. It is measured but coarse. Before the first report the UI shows "Loading text scanner" without a number.
+- tesseract.js rejects `createWorker` only for core failures. A failed traineddata download goes to `errorHandler`, and without one it throws inside `onmessage` and the promise never settles. `src/ocr.ts` races the two, so a 404 surfaces as "Text scanner didn't load" with Try again.
+- "Broad" regex: a pattern is refused if it matches the empty string, makes a zero-length match on a short probe, or matches each of `a`, `Z` and `7` on its own. This refuses `.`, `\w+`, `\S+`, `[A-Za-z0-9]` and `a*`.
+- Matching: "Starts with" and "Exactly digits" match per OCR word, on alphanumeric tokens, so token boundaries come for free. A 9-digit pattern does not match inside `QP123456789` or a 10-digit number. Custom patterns run on each line's text, with single spaces between words; the outline covers the union of the words the match spans.
+- Digit normalization (O, I, l, S, B to 0, 1, 1, 5, 8) applies only to a run that already contains a digit and holds nothing but digits and those letters. That run is the whole token for digits patterns, or the part after the prefix for "Starts with". Custom patterns are not normalized because the app cannot know which part is numeric.
+- Labels not in the strings table, flagged for designer sign-off: "Starts with QP (11 characters)" when a total length is set, and "Custom pattern: {regex}" so recent custom rows can be told apart. "1 digit" is the singular of "{n} digits". The `{copyStatus}` values for LIVE_TEXT_MATCH_LONG reuse the barcode wording ("Copied to clipboard." / "Not copied. Use the Copy button.").
+- In the list view, Cancel closes the panel. In a form, Cancel returns to the list. Escape and browser Back close the panel from either view and keep the current pattern (A4).
+- Under 560px height the new switch overlapped the Barcode guide on a phone in landscape. Per A1/D3 only the guide's height shrinks: `min(0.75 x width, 116vh - 336px)` for Barcode and `min(112px, 116vh - 336px)` for Text. The barcode guide is a visual aid only; decoding still uses the full frame.
+- On white paper the white guide corners were invisible (first probe capture). In Text mode the corners get a soft dark drop shadow; Barcode corners are unchanged.
+
+### 3. Changes applied
+
+- Dependencies, pinned exactly: `tesseract.js` 7.0.0 (Apache-2.0) and `@tesseract.js-data/eng` 1.0.0 (MIT). `tesseract.js-core` 7.0.0 (Apache-2.0) comes in as a dependency of tesseract.js. No existing package does OCR: the barcode stack (zxing) cannot read text, and the native Shape Detection `TextDetector` is not shipped in Safari or Chrome stable.
+- `vite.config.ts`: `ocr-assets` plugin. `generateBundle` emits `ocr/worker.min.js`, `ocr/core/tesseract-core-{,simd-,relaxedsimd-}lstm.wasm.js`, `ocr/lang/eng.traineddata.gz` and the license files from `node_modules`. A dev middleware serves the same paths. No postinstall, no CDN. The app resolves these paths against `document.baseURI`, so they work under `base: "./"`.
+- CSP: added `worker-src 'self'` to the `index.html` meta and `public/_headers`. `workerBlobURL: false`, so no `blob:` is needed. Everything else is unchanged.
+- `tsconfig.json`: `skipLibCheck: true`, because tesseract.js's `index.d.ts` references Node's `Buffer`.
+- `src/patterns.ts` (new, pure): building and validating patterns, labels, keys, digit normalization, `findMatches`, `pickNearest`, stored-data parsing (`parsePattern` rebuilds through `buildPattern`), and `pushRecent` (cap 8, dedupe, newest first).
+- `src/pattern-store.ts` (new): `localStorage` key `text-patterns-v1` holding `{ recent, last }`. Data is validated on read and works in memory when storage is blocked.
+- `src/ocr.ts` (new): `TextReader`. It lazy-imports tesseract.js on first use, creates the worker with LSTM-only OEM, PSM 6, and `debug_file=/dev/null` to keep Tesseract stderr out of the console. It reports stage progress and returns words with boxes.
+- `src/history.ts`: optional `pattern` on entries. The validator accepts entries without it, so old history loads. `getStorage` is exported for the pattern store.
+- `src/strings.ts`: all 11-text-mode-design.md strings verbatim, plus `text: "Text"` in the format names.
+- `index.html`: text status (summary and progress) under the pill, a `.camera-bottom` wrapper holding the mode row (Pattern, Try again, Barcode | Text) above the unchanged camera bar, a result pattern line, and the `#patterns` dialog.
+- `src/styles.css`: camera bar moved into the wrapper, Text guide, short-height row layout and guide height, mode switch, Pattern control, progress bar, and panel, recent rows, disclosure, fields, and errors. Reduced-motion and forced-colors rules are included.
+- `src/main.ts`:
+  - Mode state, `setMode`, and `ensureOcr` (load and retry).
+  - `resumeScanning` branches to `resumeText`; the barcode path keeps its order.
+  - `textTick`:
+    - Copies the frame and maps the guide rectangle into video pixels by undoing `object-fit: cover` (the `guideCrop` function).
+    - Scales the crop to 1000px wide, with at most 2x upscale.
+    - Runs one recognition at a time (`ocrBusy`).
+    - Confirms a match only when two reads in a row agree.
+  - `onTextMatch` maps the word box back into frame pixels for the outline, so it lines up in either orientation.
+  - Pattern panel: list, forms, edit, remove with confirmation, focus handling, Back/Escape.
+  - History rows show `Text · {pattern} · {time}`.
+  - `drawOutline` delegates to a shared `strokeOutline`.
+  - The visibility handler is unchanged: `stopLoop()` invalidates the text loop token, so no new recognition starts while hidden.
+- `tests/patterns.test.ts` (new) and `"test": "node --test \"tests/**/*.test.ts\""`. Node 22.19 strips types by default, so there is no new dependency.
+- `scripts/make-text-video.py` (new, Pillow): Y4M clip of "Report QP123456789 ref 55" at 42% height. `scripts/screens.mjs` adds Text captures and assertions.
+- README (feature, test script, credits) and DESIGN.md (addendum D1 to D6 applied to Layout, Components, Rules, Open items).
+
+### 4. Verification
+
+- `npm test`: 13 tests, 13 pass, 0 fail. The tests cover building and validation, ranges, regex refusals, normalization, starts-with, digits and custom matching, nearest-centre selection, stored-data validation, and recents capping and dedupe.
+- `npm run build`: `tsc` clean, then the build. The OCR files are in `dist/ocr/` under the relative base:
+
+  ```
+  dist/ocr/worker.min.js                                   111.30 kB
+  dist/ocr/lang/eng.traineddata.gz                       2,952.87 kB
+  dist/ocr/core/tesseract-core-lstm.wasm.js              3,896.48 kB
+  dist/ocr/core/tesseract-core-simd-lstm.wasm.js         3,899.47 kB
+  dist/ocr/core/tesseract-core-relaxedsimd-lstm.wasm.js  3,905.76 kB
+  dist/assets/src-uxqFhVwZ.js                               17.24 kB │ gzip:   7.28 kB
+  dist/assets/index-B_0yUrAb.js                             45.57 kB │ gzip:  15.58 kB
+  ✓ built in 81ms
+  ```
+
+  Dist size added: 14.79 MB in `dist/ocr/` plus the 17 KB lazy tesseract.js chunk. A browser downloads one core variant: about 7 MB on first Text use, or about 4 MB if the server applies gzip to the core. Nothing OCR-related loads in Barcode mode.
+- `scripts/screens.mjs` ran on headless Chromium (Playwright 1255) with the CSP from `_headers` injected, and exited 0. It wrote 43 captures with no console errors, CSP violations or problems. The Text assertions cover:
+  - The result value is `QP123456789` and the clipboard holds the same value.
+  - The History meta starts with `Text · Starts with QP · `.
+  - The summary and Pattern accessible name match.
+  - The mode button's `aria-pressed` state matches the active mode.
+  - Targets are at least 48px.
+  - `[0-9]*` is refused inline, with focus on the field.
+  - Layout bounds pass for the Text result.
+- Behaviour probe (scratch, not kept):
+  - Traineddata 404: "Text scanner didn't load" and the live message. Retry succeeds and focus moves to Pattern.
+  - Hidden: the recognize count stopped (10 then 10 over 2 s). It resumed on return with 1 live track.
+  - Removing the active pattern: "Choose a pattern", the live message, and the store `last: null`. No recognitions until a pattern is chosen.
+  - Edit: prefilled, 65 refused with the range error, 11 replaced the edited pattern.
+  - Barcode mode hides the Text chrome.
+  - Reload keeps the last pattern.
+  - In a first probe, the match came 1.6 s after Text was tapped, including the local OCR load.
+- Overlap probe at 844x390, 667x375, 932x430, 568x320, 390x844 and 1180x820, in both modes: the guide sits below the pill and summary and above the mode row.
+- Screenshots reviewed:
+  - `docs/product-interface/screens/09-text-patterns-{light,dark}.png`
+  - `10-text-scanning-{light,dark}.png`
+  - `11-text-result-{light,dark}.png`
+  - `12-text-history-{light,dark}.png`
+  - `tablet-ipad-landscape-text-{patterns,scanning,result,history}-dark.png`
+  - The barcode captures were regenerated; they now show the mode switch.
+
+### 5. Security and config notes for the human
+
+- CSP gains only `worker-src 'self'`; keep the meta and `_headers` in sync. The worker loads the core with `importScripts` (covered by `script-src 'self'`) and fetches traineddata (`connect-src 'self'`). The embedded wasm needs the existing `'wasm-unsafe-eval'`.
+- tesseract.js caches the traineddata in IndexedDB (`cacheMethod` default `write`). It stays on the device.
+- Custom regexes run only against short OCR text from the user's own camera. A catastrophic pattern could stall the main thread for that user only; the 200-character cap limits it but does not prevent it.
+- `_headers` gives `/assets/*` an immutable cache; `ocr/` files get the host default. Their names are not hashed, so do not make them immutable without versioned paths.
+
+### 6. Deferred items
+
+- When a load fails, tesseract.js keeps its worker thread alive with no handle to terminate it, so each failed retry can leave one idle worker until reload.
+- A recognition already in flight when the page hides runs to completion (one call, well under a second here). Only new ones stop.
+- At 568x320 (iPhone SE landscape) the guide shrinks to 35px tall to clear the controls.
+- No camera-chrome contrast audit over bright frames for the new controls beyond the existing 0.55 fill.
+
+### 7. Docs and changelog
+
+README and DESIGN.md updated as listed in section 3. No changelog file exists.
+
+Unverified:
+- No real iPhone, iPad or Android run: OCR speed, accuracy on photographed print, the loading time over a network, memory, and SIMD core selection are unmeasured on devices.
+- VoiceOver/TalkBack announcements, 200% text zoom and forced colors were not tested.
+- The upstream license of the eng traineddata is not stated in the npm package. The README names Tesseract's tessdata (Apache-2.0) as the usual source without confirmation.
+- Whether GitHub Pages or Cloudflare serves `eng.traineddata.gz` with `Content-Encoding: gzip` was not checked. tesseract.js accepts both gzipped and plain data.

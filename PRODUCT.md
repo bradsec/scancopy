@@ -1,6 +1,6 @@
 # PRODUCT
 
-Working name: barcoda (all lowercase; may change; defined once, see DESIGN.md
+Working name: scancopy (all lowercase; defined once, see DESIGN.md
 token `app-name`).
 
 ## Audience

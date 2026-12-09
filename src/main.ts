@@ -4,6 +4,24 @@ import { playBeep, unlockBeep } from "./beep.ts";
 import { Camera, CameraError } from "./camera.ts";
 import { getDetector, pickClosestToCentre, type Detection, type Detector } from "./decoder.ts";
 import { ScanHistory, formatScanTime } from "./history.ts";
+import { TextReader } from "./ocr.ts";
+import { PatternStore } from "./pattern-store.ts";
+import { matchCustomPattern } from "./pattern-matcher.ts";
+import { confirmTextRead } from "./text-confirm.ts";
+import {
+  LENGTH_MAX,
+  LENGTH_MIN,
+  buildPattern,
+  findMatches,
+  patternKey,
+  patternLabel,
+  pickNearest,
+  type OcrLine,
+  type Pattern,
+  type PatternError,
+  type PatternInput,
+  type TextMatch,
+} from "./patterns.ts";
 import { MESSAGES, S, formatName, type MessageKind } from "./strings.ts";
 
 // Timing from DESIGN.md (Motion tokens).
@@ -16,6 +34,12 @@ const DETECT_INTERVAL_MS = 160;
 const RESCAN_COOLDOWN_MS = 2000;
 const LONG_VALUE = 200;
 const LARGE_VALUE_MAX = 24;
+// OCR input width in pixels: wide enough for small print in the guide band,
+// small enough to keep one recognition well under a second on a phone.
+const OCR_TARGET_WIDTH = 1000;
+const OCR_MAX_UPSCALE = 2;
+// Space between a matched word and its outline, in video pixels.
+const TEXT_OUTLINE_PAD = 6;
 
 function $<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
@@ -66,6 +90,49 @@ const el = {
   confirmText: $("confirm-text"),
   btnCancelClear: $<HTMLButtonElement>("btn-cancel-clear"),
   btnConfirmClear: $<HTMLButtonElement>("btn-confirm-clear"),
+  textStatus: $("text-status"),
+  patternSummary: $("pattern-summary"),
+  ocrProgress: $<HTMLProgressElement>("ocr-progress"),
+  ctrlPattern: $<HTMLButtonElement>("ctrl-pattern"),
+  ctrlPatternLabel: $("ctrl-pattern-label"),
+  btnOcrRetry: $<HTMLButtonElement>("btn-ocr-retry"),
+  modeBarcode: $<HTMLButtonElement>("mode-barcode"),
+  modeText: $<HTMLButtonElement>("mode-text"),
+  resultPattern: $("result-pattern"),
+  patterns: $<HTMLDialogElement>("patterns"),
+  patternsLive: $("patterns-live"),
+  patternsTitle: $("patterns-title"),
+  patternsLoad: $("patterns-load"),
+  patternsLoadText: $("patterns-load-text"),
+  patternsProgress: $<HTMLProgressElement>("patterns-progress"),
+  patternsList: $("patterns-list"),
+  patternsOff: $("patterns-off"),
+  recentSection: $("recent-section"),
+  recentTitle: $("recent-title"),
+  recentEmpty: $("recent-empty"),
+  recentList: $<HTMLUListElement>("recent-list"),
+  chooseStarts: $<HTMLButtonElement>("choose-starts"),
+  chooseDigits: $<HTMLButtonElement>("choose-digits"),
+  advanced: $<HTMLDetailsElement>("advanced"),
+  advancedSummary: $("advanced-summary"),
+  chooseCustom: $<HTMLButtonElement>("choose-custom"),
+  patternForm: $<HTMLFormElement>("pattern-form"),
+  formTitle: $("form-title"),
+  fieldLetters: $("field-letters"),
+  fieldLength: $("field-length"),
+  fieldDigits: $("field-digits"),
+  fieldRegex: $("field-regex"),
+  inputLetters: $<HTMLInputElement>("input-letters"),
+  inputLength: $<HTMLInputElement>("input-length"),
+  inputDigits: $<HTMLInputElement>("input-digits"),
+  inputRegex: $<HTMLInputElement>("input-regex"),
+  patternsActions: $("patterns-actions"),
+  btnPatternsCancel: $<HTMLButtonElement>("btn-patterns-cancel"),
+  btnPatternUse: $<HTMLButtonElement>("btn-pattern-use"),
+  patternsConfirm: $("patterns-confirm"),
+  patternsConfirmText: $("patterns-confirm-text"),
+  btnRemoveCancel: $<HTMLButtonElement>("btn-remove-cancel"),
+  btnRemoveOk: $<HTMLButtonElement>("btn-remove-ok"),
 };
 
 const camera = new Camera(el.video);
@@ -89,7 +156,7 @@ let hintTimer = 0;
 let pillTimer = 0;
 let liveTimer = 0;
 let historyOrigin: "camera" | "message" = "camera";
-let current: { value: string; format: string } | null = null;
+let current: { value: string; format: string; pattern?: string } | null = null;
 // After Scan again, the code just read is usually still in frame. Ignore it
 // briefly so the user has time to aim at the next one.
 let ignoredValue: string | null = null;
@@ -97,15 +164,45 @@ let ignoreUntil = 0;
 
 type CopyState = "copied" | "not-copied" | "failed";
 
+// Text mode state.
+type Mode = "barcode" | "text";
+type OcrState = "idle" | "loading" | "ready" | "failed";
+type FormKind = PatternInput["kind"];
+let mode: Mode = "barcode";
+const patternStore = new PatternStore();
+let activePattern: Pattern | null = patternStore.last;
+const reader = new TextReader();
+let ocrState: OcrState = "idle";
+let ocrPercent: number | null = null;
+let ocrMilestoneAnnounced = false;
+// One recognition at a time, even across loop restarts.
+let ocrBusy = false;
+// A match counts only when two consecutive reads agree on it.
+let candidate: string | null = null;
+let textHintShown = false;
+let patternsOpener: HTMLElement = el.ctrlPattern;
+let patternsCloseMessage = "";
+let formKind: FormKind = "starts";
+let editing: Pattern | null = null;
+let removing: Pattern | null = null;
+const ocrCanvas = document.createElement("canvas");
+const ocrContext = ocrCanvas.getContext("2d", { alpha: false, willReadFrequently: true });
+
 // ---------------------------------------------------------------------------
 // Shared helpers
 
 function announce(text: string): void {
   // Content outside an open modal dialog is inert, so a modal gets its own
   // status region.
-  const target = el.result.open ? el.resultLive : el.history.open ? el.historyLive : el.live;
+  const target = el.result.open
+    ? el.resultLive
+    : el.history.open
+      ? el.historyLive
+      : el.patterns.open
+        ? el.patternsLive
+        : el.live;
   // Clearing first makes a repeated message count as a change.
-  for (const region of [el.live, el.resultLive, el.historyLive]) region.textContent = "";
+  for (const region of [el.live, el.resultLive, el.historyLive, el.patternsLive]) region.textContent = "";
   window.clearTimeout(liveTimer);
   liveTimer = window.setTimeout(() => {
     target.textContent = text;
@@ -264,12 +361,14 @@ function showCameraView(): void {
   el.message.hidden = true;
   el.camera.hidden = false;
   updateCameraControls();
-  if (!el.result.open && !el.history.open) {
-    setPill(detector ? S.PILL_SCANNING : S.PILL_LOADING);
+  if (!el.result.open && !el.history.open && !el.patterns.open) {
+    if (mode === "text") setPill(textIdlePill());
+    else setPill(detector ? S.PILL_SCANNING : S.PILL_LOADING);
     // A visible control takes focus so keyboard users can see it; the live
     // region gives screen reader users the camera context.
     if (wasHidden) el.ctrlHistory.focus();
-    announce(S.LIVE_CAMERA_ON);
+    if (mode === "barcode") announce(S.LIVE_CAMERA_ON);
+    else if (activePattern) announce(S.LIVE_PATTERN_ACTIVE(patternLabel(activePattern)));
   }
 }
 
@@ -304,12 +403,22 @@ function flashPill(text: string): void {
 
 // Starts or restarts live scanning if nothing covers the camera.
 function resumeScanning(): void {
-  if (el.camera.hidden || el.result.open || el.history.open) return;
+  if (el.camera.hidden || el.result.open || el.history.open || el.patterns.open) return;
   if (!camera.active) {
     void startCamera();
     return;
   }
+  if (mode === "text") {
+    resumeText();
+    return;
+  }
   if (!detector) return;
+  showLiveVideo();
+  setPill(S.PILL_SCANNING);
+  startLoop();
+}
+
+function showLiveVideo(): void {
   el.frame.hidden = true;
   el.video.hidden = false;
   el.viewfinder.classList.remove("locked");
@@ -317,8 +426,6 @@ function resumeScanning(): void {
     // play() can reject if the source changed meanwhile; the next start
     // call replaces the stream and plays again.
   });
-  setPill(S.PILL_SCANNING);
-  startLoop();
 }
 
 document.addEventListener("visibilitychange", () => {
@@ -359,7 +466,14 @@ window.addEventListener("pagehide", () => {
 function startLoop(): void {
   const token = ++loopToken;
   window.clearTimeout(hintTimer);
+  textHintShown = false;
   hintTimer = window.setTimeout(() => {
+    if (mode === "text") {
+      textHintShown = true;
+      setPill(S.TEXT_PILL_HINT);
+      announce(S.LIVE_TEXT_HINT);
+      return;
+    }
     setPill(camera.torchSupported ? S.PILL_HINT_LIGHT : S.PILL_HINT);
   }, HINT_DELAY_MS);
   scheduleTick(token);
@@ -380,6 +494,10 @@ function scheduleTick(token: number): void {
 
 async function tick(token: number): Promise<void> {
   if (token !== loopToken) return;
+  if (mode === "text") {
+    await textTick(token);
+    return;
+  }
   const width = el.video.videoWidth;
   const height = el.video.videoHeight;
   const now = performance.now();
@@ -412,7 +530,14 @@ async function tick(token: number): Promise<void> {
 
 function drawOutline(detection: Detection): void {
   const points = detection.cornerPoints;
-  if (!frameContext || !points || points.length < 4) return;
+  if (!points || points.length < 4) return;
+  strokeOutline(points);
+}
+
+// Draws on the frozen frame in video pixels; object-fit: cover then maps it
+// to the screen in either orientation.
+function strokeOutline(points: readonly { x: number; y: number }[]): void {
+  if (!frameContext) return;
   // Measured on the video, which is still visible and shares the canvas box.
   const rect = el.video.getBoundingClientRect();
   // object-fit: cover scales the canvas by the larger ratio.
@@ -465,12 +590,23 @@ function showResult(copied: boolean): void {
   el.btnCopy.setAttribute("aria-label", S.BTN_COPY_ARIA(format));
   setCopyState(copied ? "copied" : "not-copied");
 
+  el.resultPattern.hidden = !current.pattern;
+  el.resultPattern.textContent = current.pattern ? S.RESULT_TEXT_PATTERN(current.pattern) : "";
+
   if (!el.result.open) el.result.showModal();
   fitToContent(el.resultValue);
   el.resultValue.scrollTop = 0;
   (copied ? el.btnScanAgain : el.btnCopy).focus();
 
-  if (value.length > LONG_VALUE) {
+  if (current.pattern) {
+    const pattern = current.pattern;
+    if (value.length > LONG_VALUE) {
+      const status = copied ? S.LIVE_TEXT_STATUS_COPIED : S.LIVE_TEXT_STATUS_NOT_COPIED;
+      announce(S.LIVE_TEXT_MATCH_LONG(value.length, status, pattern));
+    } else {
+      announce(copied ? S.LIVE_TEXT_MATCH_COPIED(value, pattern) : S.LIVE_TEXT_MATCH_NOT_COPIED(value, pattern));
+    }
+  } else if (value.length > LONG_VALUE) {
     announce(copied ? S.LIVE_RESULT_LONG_COPIED(format, value.length) : S.LIVE_RESULT_LONG_NOT_COPIED(format, value.length));
   } else {
     announce(copied ? S.LIVE_RESULT_COPIED(format, value) : S.LIVE_RESULT_NOT_COPIED(format, value));
@@ -593,7 +729,11 @@ function renderHistory(): void {
     valueEl.textContent = entry.value;
     const meta = document.createElement("span");
     meta.className = "row-meta";
-    const metaText = S.HISTORY_ROW_META(formatName(entry.format), formatScanTime(entry.time));
+    const time = formatScanTime(entry.time);
+    const metaText =
+      entry.format === "text" && entry.pattern
+        ? S.HISTORY_TEXT_META(entry.pattern, time)
+        : S.HISTORY_ROW_META(formatName(entry.format), time);
     meta.textContent = metaText;
     button.append(valueEl, meta);
     button.addEventListener("click", () => void copyRow(button, meta, entry.value, metaText));
@@ -704,7 +844,480 @@ el.history.addEventListener("cancel", (event) => {
 });
 window.addEventListener("popstate", () => {
   if (el.history.open) void finishCloseHistory();
+  else if (el.patterns.open) void finishClosePatterns();
 });
+
+// ---------------------------------------------------------------------------
+// Text mode: mode switch, OCR loading, recognition loop
+
+function setMode(next: Mode): void {
+  if (mode === next) return;
+  mode = next;
+  stopLoop();
+  candidate = null;
+  renderMode();
+  if (next === "text") {
+    if (ocrState === "idle") ensureOcr();
+    if (!activePattern) {
+      openPatterns(el.modeText);
+      return;
+    }
+    if (ocrState === "ready") announce(S.LIVE_PATTERN_ACTIVE(patternLabel(activePattern)));
+  }
+  resumeScanning();
+}
+
+function renderMode(): void {
+  el.camera.dataset.mode = mode;
+  el.modeBarcode.setAttribute("aria-pressed", String(mode === "barcode"));
+  el.modeText.setAttribute("aria-pressed", String(mode === "text"));
+  renderTextChrome();
+}
+
+function loadText(): string {
+  return ocrPercent === null ? S.TEXT_LOAD : S.TEXT_LOAD_PERCENT(ocrPercent);
+}
+
+// Pill text in Text mode whenever recognition is not running.
+function textIdlePill(): string {
+  if (ocrState === "failed") return S.TEXT_LOAD_FAILED;
+  if (ocrState !== "ready") return loadText();
+  return activePattern ? S.TEXT_PILL_READY : S.PATTERN_CTRL_EMPTY;
+}
+
+function setProgress(bar: HTMLProgressElement): void {
+  bar.hidden = ocrState !== "loading" || ocrPercent === null;
+  bar.value = ocrPercent ?? 0;
+}
+
+function renderTextChrome(): void {
+  const text = mode === "text";
+  const label = activePattern ? patternLabel(activePattern) : null;
+  el.ctrlPattern.hidden = !text || ocrState === "failed";
+  el.btnOcrRetry.hidden = !text || ocrState !== "failed";
+  el.ctrlPatternLabel.textContent = label ? S.PATTERN_CTRL(label) : S.PATTERN_CTRL_EMPTY;
+  el.ctrlPattern.setAttribute("aria-label", label ? S.PATTERN_CTRL_ARIA(label) : S.PATTERN_CTRL_EMPTY);
+  el.patternSummary.hidden = !label;
+  el.patternSummary.textContent = label ? S.PATTERN_SUMMARY(label) : "";
+  setProgress(el.ocrProgress);
+  el.textStatus.hidden = !text || el.patterns.open || (el.patternSummary.hidden && el.ocrProgress.hidden);
+
+  const loading = ocrState === "loading";
+  el.patternsLoad.hidden = !loading && ocrState !== "failed";
+  el.patternsLoadText.textContent = loading ? loadText() : ocrState === "failed" ? S.TEXT_LOAD_FAILED : "";
+  setProgress(el.patternsProgress);
+}
+
+// Loads the OCR worker, core, and language data the first time Text mode
+// needs them, or again after a failure when the user taps Try again.
+function ensureOcr(): void {
+  if (ocrState === "loading" || ocrState === "ready") return;
+  ocrState = "loading";
+  ocrPercent = null;
+  ocrMilestoneAnnounced = false;
+  renderTextChrome();
+  if (mode === "text") setPill(loadText());
+  announce(S.LIVE_TEXT_LOADING);
+  reader
+    .load((fraction) => {
+      ocrPercent = Math.round(fraction * 100);
+      renderTextChrome();
+      if (mode === "text" && !el.camera.hidden) setPill(loadText());
+      if (!ocrMilestoneAnnounced && ocrPercent >= 50 && ocrPercent < 100) {
+        ocrMilestoneAnnounced = true;
+        announce(S.LIVE_TEXT_PROGRESS(ocrPercent));
+      }
+    })
+    .then(
+      () => {
+        ocrState = "ready";
+        renderTextChrome();
+        if (mode !== "text") return;
+        setPill(textIdlePill());
+        if (activePattern) announce(S.LIVE_TEXT_READY(patternLabel(activePattern)));
+        resumeScanning();
+      },
+      () => {
+        ocrState = "failed";
+        ocrPercent = null;
+        renderTextChrome();
+        if (mode !== "text") return;
+        setPill(S.TEXT_LOAD_FAILED);
+        announce(S.LIVE_TEXT_FAILED);
+      },
+    );
+}
+
+function resumeText(): void {
+  showLiveVideo();
+  candidate = null;
+  renderTextChrome();
+  if (ocrState === "idle") ensureOcr();
+  if (ocrState !== "ready" || !activePattern) {
+    setPill(textIdlePill());
+    return;
+  }
+  setPill(S.TEXT_PILL_READY);
+  startLoop();
+}
+
+interface Crop {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+// The guide's screen rectangle in video pixels, undoing object-fit: cover.
+function guideCrop(videoWidth: number, videoHeight: number): Crop | null {
+  const view = el.video.getBoundingClientRect();
+  const guide = el.viewfinder.getBoundingClientRect();
+  const scale = Math.max(view.width / videoWidth, view.height / videoHeight);
+  if (!scale) return null;
+  const left = view.left + (view.width - videoWidth * scale) / 2;
+  const top = view.top + (view.height - videoHeight * scale) / 2;
+  const clamp = (n: number, max: number) => Math.min(max, Math.max(0, n));
+  const x0 = clamp((guide.left - left) / scale, videoWidth);
+  const x1 = clamp((guide.right - left) / scale, videoWidth);
+  const y0 = clamp((guide.top - top) / scale, videoHeight);
+  const y1 = clamp((guide.bottom - top) / scale, videoHeight);
+  if (x1 - x0 < 16 || y1 - y0 < 16) return null;
+  return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+}
+
+async function textTick(token: number): Promise<void> {
+  const width = el.video.videoWidth;
+  const height = el.video.videoHeight;
+  const pattern = activePattern;
+  const now = performance.now();
+  if (!reader.ready || !pattern || ocrBusy || !frameContext || !ocrContext || !width || now - lastDetect < DETECT_INTERVAL_MS) {
+    scheduleTick(token);
+    return;
+  }
+  const crop = guideCrop(width, height);
+  if (!crop) {
+    scheduleTick(token);
+    return;
+  }
+
+  // Keep the whole frame: it becomes the frozen image if this read matches.
+  if (el.frame.width !== width || el.frame.height !== height) {
+    el.frame.width = width;
+    el.frame.height = height;
+  }
+  frameContext.drawImage(el.video, 0, 0, width, height);
+  const scale = Math.min(OCR_MAX_UPSCALE, OCR_TARGET_WIDTH / crop.width);
+  ocrCanvas.width = Math.round(crop.width * scale);
+  ocrCanvas.height = Math.round(crop.height * scale);
+  ocrContext.drawImage(el.frame, crop.x, crop.y, crop.width, crop.height, 0, 0, ocrCanvas.width, ocrCanvas.height);
+
+  ocrBusy = true;
+  let lines: OcrLine[] = [];
+  let matches: TextMatch[] = [];
+  try {
+    lines = await reader.read(ocrCanvas);
+    matches = pattern.kind === "custom" ? await matchCustomPattern(pattern.source, lines) : findMatches(pattern, lines);
+  } catch (error) {
+    if (token !== loopToken || pattern !== activePattern) return;
+    const tooSlow = error instanceof Error && error.message === "Pattern too slow";
+    if (!tooSlow) await reader.reset();
+    ocrState = "failed";
+    candidate = null;
+    stopLoop();
+    renderTextChrome();
+    setPill(tooSlow ? S.TEXT_PATTERN_SLOW : S.TEXT_READ_FAILED);
+    announce(tooSlow ? S.TEXT_PATTERN_SLOW : S.TEXT_READ_FAILED);
+    return;
+  } finally {
+    ocrBusy = false;
+    lastDetect = performance.now();
+  }
+  const eligible = matches.filter(
+    (m) => m.value !== ignoredValue || performance.now() > ignoreUntil,
+  );
+  const best = pickNearest(eligible, ocrCanvas.width / 2, ocrCanvas.height / 2);
+  const current = token === loopToken && pattern === activePattern;
+  const confirmation = confirmTextRead(candidate, best?.value ?? null, current);
+  if (!current) return;
+  if (!textHintShown) {
+    const sawText = lines.some((line) => line.words.some((word) => word.text.trim() !== ""));
+    const pill = sawText ? S.TEXT_PILL_READING : S.TEXT_PILL_READY;
+    if (el.pill.textContent !== pill) setPill(pill);
+  }
+  if (best && confirmation.confirmed) {
+    void onTextMatch(best, pattern, crop, scale);
+    return;
+  }
+  candidate = confirmation.candidate;
+  scheduleTick(token);
+}
+
+async function onTextMatch(match: TextMatch, pattern: Pattern, crop: Crop, scale: number): Promise<void> {
+  stopLoop();
+  candidate = null;
+  el.video.pause();
+  const x0 = crop.x + match.bbox.x0 / scale - TEXT_OUTLINE_PAD;
+  const y0 = crop.y + match.bbox.y0 / scale - TEXT_OUTLINE_PAD;
+  const x1 = crop.x + match.bbox.x1 / scale + TEXT_OUTLINE_PAD;
+  const y1 = crop.y + match.bbox.y1 / scale + TEXT_OUTLINE_PAD;
+  strokeOutline([
+    { x: x0, y: y0 },
+    { x: x1, y: y0 },
+    { x: x1, y: y1 },
+    { x: x0, y: y1 },
+  ]);
+  el.frame.hidden = false;
+  el.video.hidden = true;
+  el.viewfinder.classList.add("locked");
+  setPill("");
+  // The pattern shows in the result sheet instead.
+  el.textStatus.hidden = true;
+  navigator.vibrate?.(40);
+  playBeep();
+
+  const label = patternLabel(pattern);
+  current = { value: match.value, format: S.RESULT_TEXT_TAG, pattern: label };
+  scans.add(match.value, "text", Date.now(), label);
+  updateHistoryEntryPoints();
+
+  const copied = await copyText(match.value);
+  showResult(copied);
+}
+
+el.modeBarcode.addEventListener("click", () => setMode("barcode"));
+el.modeText.addEventListener("click", () => setMode("text"));
+el.ctrlPattern.addEventListener("click", () => openPatterns(el.ctrlPattern));
+el.btnOcrRetry.addEventListener("click", () => {
+  ensureOcr();
+  el.ctrlPattern.focus();
+});
+
+// ---------------------------------------------------------------------------
+// Pattern panel
+
+function openPatterns(opener: HTMLElement): void {
+  stopLoop();
+  patternsOpener = opener;
+  patternsCloseMessage = "";
+  history.pushState({ panel: "patterns" }, "");
+  el.patterns.showModal();
+  renderTextChrome();
+  showPatternList();
+}
+
+// The first useful control: the active recent pattern, else the first one,
+// else the first form choice.
+function focusPatternList(): void {
+  const first =
+    el.recentList.querySelector<HTMLElement>(".recent-use[aria-current='true']") ??
+    el.recentList.querySelector<HTMLElement>(".recent-use") ??
+    el.chooseStarts;
+  first.focus();
+}
+
+function showPatternList(options: { focus?: boolean } = {}): void {
+  removing = null;
+  editing = null;
+  el.patternForm.hidden = true;
+  el.patternsList.hidden = false;
+  el.patternsConfirm.hidden = true;
+  el.patternsActions.hidden = false;
+  el.btnPatternUse.hidden = true;
+  renderRecent();
+  el.patterns.querySelector(".pattern-scroll")?.scrollTo(0, 0);
+  if (options.focus !== false) focusPatternList();
+}
+
+function renderRecent(): void {
+  el.patternsOff.hidden = patternStore.available;
+  const recent = patternStore.recent;
+  el.recentSection.hidden = !patternStore.available && recent.length === 0;
+  el.recentEmpty.hidden = recent.length > 0;
+  el.recentList.hidden = recent.length === 0;
+  const activeKey = activePattern ? patternKey(activePattern) : null;
+  const rows = recent.map((pattern) => {
+    const label = patternLabel(pattern);
+    const item = document.createElement("li");
+    item.className = "recent-row";
+    const use = document.createElement("button");
+    use.type = "button";
+    use.className = "recent-use";
+    use.textContent = label;
+    use.setAttribute("aria-label", S.PATTERN_RECENT_ARIA(label));
+    if (patternKey(pattern) === activeKey) use.setAttribute("aria-current", "true");
+    use.addEventListener("click", () => choosePattern(pattern));
+    const actions = document.createElement("div");
+    actions.className = "recent-actions";
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "btn btn-tertiary";
+    edit.textContent = S.PATTERN_EDIT;
+    edit.setAttribute("aria-label", S.PATTERN_EDIT_ARIA(label));
+    edit.addEventListener("click", () => showForm(pattern.kind, pattern));
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "btn btn-tertiary btn-destructive";
+    remove.textContent = S.PATTERN_REMOVE;
+    remove.setAttribute("aria-label", S.PATTERN_REMOVE_ARIA(label));
+    remove.addEventListener("click", () => confirmRemove(pattern));
+    actions.append(edit, remove);
+    item.append(use, actions);
+    return item;
+  });
+  el.recentList.replaceChildren(...rows);
+}
+
+const formTitles: Record<FormKind, string> = {
+  starts: S.PATTERN_STARTS,
+  digits: S.PATTERN_DIGITS,
+  custom: S.PATTERN_CUSTOM,
+};
+
+function showForm(kind: FormKind, prefill: Pattern | null = null): void {
+  formKind = kind;
+  editing = prefill;
+  clearFieldErrors();
+  el.formTitle.textContent = formTitles[kind];
+  el.fieldLetters.hidden = kind !== "starts";
+  el.fieldLength.hidden = kind !== "starts";
+  el.fieldDigits.hidden = kind !== "digits";
+  el.fieldRegex.hidden = kind !== "custom";
+  el.inputLetters.value = prefill?.kind === "starts" ? prefill.letters : "";
+  el.inputLength.value = prefill?.kind === "starts" && prefill.length ? String(prefill.length) : "";
+  el.inputDigits.value = prefill?.kind === "digits" ? String(prefill.count) : "";
+  el.inputRegex.value = prefill?.kind === "custom" ? prefill.source : "";
+  el.patternsList.hidden = true;
+  el.patternForm.hidden = false;
+  el.btnPatternUse.hidden = false;
+  el.patterns.querySelector(".pattern-scroll")?.scrollTo(0, 0);
+  const first = { starts: el.inputLetters, digits: el.inputDigits, custom: el.inputRegex }[kind];
+  first.focus();
+}
+
+const fieldErrors: [HTMLInputElement, string][] = [
+  [el.inputLetters, "error-letters"],
+  [el.inputLength, "error-length"],
+  [el.inputDigits, "error-digits"],
+  [el.inputRegex, "error-regex"],
+];
+
+function clearFieldErrors(): void {
+  for (const [input, errorId] of fieldErrors) {
+    input.removeAttribute("aria-invalid");
+    const error = $(errorId);
+    error.hidden = true;
+    error.textContent = "";
+  }
+}
+
+function errorTarget(error: PatternError): [HTMLInputElement, string] {
+  switch (error) {
+    case "letters":
+      return [el.inputLetters, S.PATTERN_ERROR_LETTERS];
+    case "length":
+      return [el.inputLength, S.PATTERN_ERROR_LENGTH];
+    case "range":
+      return [formKind === "digits" ? el.inputDigits : el.inputLength, S.PATTERN_ERROR_RANGE(LENGTH_MIN, LENGTH_MAX)];
+    case "digits":
+      return [el.inputDigits, S.PATTERN_ERROR_DIGITS];
+    case "regex-empty":
+      return [el.inputRegex, S.PATTERN_ERROR_REGEX_EMPTY];
+    case "regex-invalid":
+      return [el.inputRegex, S.PATTERN_ERROR_REGEX_INVALID];
+    case "regex-broad":
+      return [el.inputRegex, S.PATTERN_ERROR_REGEX_BROAD];
+  }
+}
+
+function formInput(): PatternInput {
+  if (formKind === "starts") return { kind: "starts", letters: el.inputLetters.value, length: el.inputLength.value };
+  if (formKind === "digits") return { kind: "digits", count: el.inputDigits.value };
+  return { kind: "custom", source: el.inputRegex.value };
+}
+
+el.patternForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  clearFieldErrors();
+  const result = buildPattern(formInput());
+  if (!result.ok) {
+    // The error is tied to the field, so focusing the field reads it out.
+    const [input, message] = errorTarget(result.error);
+    const errorEl = fieldErrors.find(([field]) => field === input)?.[1];
+    if (errorEl) {
+      const node = $(errorEl);
+      node.textContent = message;
+      node.hidden = false;
+    }
+    input.setAttribute("aria-invalid", "true");
+    input.focus();
+    return;
+  }
+  if (editing && patternKey(editing) !== patternKey(result.pattern)) patternStore.remove(editing);
+  choosePattern(result.pattern);
+});
+
+function choosePattern(pattern: Pattern): void {
+  activePattern = pattern;
+  patternStore.use(pattern);
+  candidate = null;
+  renderTextChrome();
+  patternsCloseMessage =
+    ocrState === "ready" || mode !== "text" ? S.LIVE_PATTERN_ACTIVE(patternLabel(pattern)) : "";
+  requestClosePatterns();
+}
+
+function confirmRemove(pattern: Pattern): void {
+  removing = pattern;
+  el.patternsConfirmText.textContent = S.PATTERN_REMOVE_CONFIRM(patternLabel(pattern));
+  el.patternsActions.hidden = true;
+  el.patternsConfirm.hidden = false;
+  el.btnRemoveCancel.focus();
+}
+
+el.btnRemoveCancel.addEventListener("click", () => showPatternList());
+
+el.btnRemoveOk.addEventListener("click", () => {
+  if (!removing) return;
+  const pattern = removing;
+  patternStore.remove(pattern);
+  const wasActive = activePattern !== null && patternKey(activePattern) === patternKey(pattern);
+  // Removing the active pattern leaves Text mode without one: scanning
+  // stays paused until another is chosen.
+  if (wasActive) activePattern = null;
+  renderTextChrome();
+  showPatternList();
+  if (wasActive) announce(S.LIVE_PATTERN_REMOVED(patternLabel(pattern)));
+});
+
+el.chooseStarts.addEventListener("click", () => showForm("starts"));
+el.chooseDigits.addEventListener("click", () => showForm("digits"));
+el.chooseCustom.addEventListener("click", () => showForm("custom"));
+
+el.btnPatternsCancel.addEventListener("click", () => {
+  // In a form, Cancel goes back to the list; in the list it closes.
+  if (!el.patternForm.hidden) showPatternList();
+  else requestClosePatterns();
+});
+
+el.patterns.addEventListener("cancel", (event) => {
+  event.preventDefault();
+  requestClosePatterns();
+});
+
+function requestClosePatterns(): void {
+  if ((history.state as { panel?: string } | null)?.panel === "patterns") history.back();
+  else void finishClosePatterns();
+}
+
+async function finishClosePatterns(): Promise<void> {
+  await closeDialog(el.patterns);
+  renderTextChrome();
+  const opener = patternsOpener.hidden || patternsOpener.offsetParent === null ? el.modeText : patternsOpener;
+  opener.focus();
+  if (patternsCloseMessage) announce(patternsCloseMessage);
+  patternsCloseMessage = "";
+  resumeScanning();
+}
 
 // ---------------------------------------------------------------------------
 // Boot
@@ -738,6 +1351,38 @@ function fillStaticText(): void {
   el.btnCancelClear.textContent = S.BTN_CANCEL;
   el.btnConfirmClear.textContent = S.BTN_CLEAR;
   el.rowHint.textContent = S.HISTORY_ROW_HINT;
+
+  el.modeBarcode.textContent = S.MODE_BARCODE;
+  el.modeBarcode.setAttribute("aria-label", S.MODE_BARCODE_ARIA);
+  el.modeText.textContent = S.MODE_TEXT;
+  el.modeText.setAttribute("aria-label", S.MODE_TEXT_ARIA);
+  el.btnOcrRetry.textContent = S.TEXT_RETRY;
+  el.patternsTitle.textContent = S.PATTERN_TITLE;
+  el.patternsOff.textContent = S.PATTERN_STORAGE_OFF;
+  el.recentTitle.textContent = S.PATTERN_RECENT;
+  el.recentEmpty.textContent = S.PATTERN_RECENT_EMPTY;
+  el.chooseStarts.textContent = S.PATTERN_STARTS;
+  el.chooseDigits.textContent = S.PATTERN_DIGITS;
+  el.advancedSummary.textContent = S.PATTERN_ADVANCED;
+  el.chooseCustom.textContent = S.PATTERN_CUSTOM;
+  const labels: [HTMLInputElement, string][] = [
+    [el.inputLetters, S.PATTERN_LETTERS],
+    [el.inputLength, S.PATTERN_TOTAL_LENGTH],
+    [el.inputDigits, S.PATTERN_DIGIT_COUNT],
+    [el.inputRegex, S.PATTERN_REGEX],
+  ];
+  for (const [input, text] of labels) {
+    const label = input.labels?.[0];
+    if (label) label.textContent = text;
+  }
+  $("help-letters").textContent = S.PATTERN_LETTERS_HELP;
+  $("help-length").textContent = S.PATTERN_TOTAL_LENGTH_HELP;
+  $("help-regex").textContent = S.PATTERN_REGEX_HELP;
+  el.btnPatternsCancel.textContent = S.PATTERN_CANCEL;
+  el.btnPatternUse.textContent = S.PATTERN_USE;
+  el.btnRemoveCancel.textContent = S.PATTERN_REMOVE_CANCEL;
+  el.btnRemoveOk.textContent = S.PATTERN_REMOVE_OK;
+  renderMode();
 }
 
 async function cameraPermissionGranted(): Promise<boolean> {
