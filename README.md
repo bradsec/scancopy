@@ -27,6 +27,6 @@ Set the custom domain in Pages settings. For `barcoda.bradsec.com`, add DNS reco
 
 ## Library credits
 
-- `barcode-detector`: MIT
-- `zxing-wasm`: MIT
-- ZXing-C++: Apache-2.0
+- [`barcode-detector`](https://github.com/Sec-ant/barcode-detector) by Sec-ant: MIT. BarcodeDetector ponyfill used where the native API lacks formats.
+- [`zxing-wasm`](https://github.com/Sec-ant/zxing-wasm) by Sec-ant: MIT. WebAssembly build of ZXing-C++, self-hosted with the app.
+- [ZXing-C++](https://github.com/zxing-cpp/zxing-cpp): Apache-2.0. The barcode decoding engine inside `zxing-wasm`.
