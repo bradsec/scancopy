@@ -313,4 +313,44 @@ Camera Switch is unchanged (user confirmed it works on iPhone).
 
 ## Tablet and landscape
 
-The camera fills the viewport at every size. Start and message content, the camera controls, result sheet, and history panel use a centered 480px cap. The installed app permits rotation. The result sheet caps its height at 85dvh and keeps the value scrollable so actions remain reachable in short landscape viewports. The video and frozen canvas share `object-fit: cover`; the detection outline remains in source-frame coordinates, so both crop and scale together. Resizing the result remeasures its value field. iPadOS with a Mac user agent and multiple touch points already receives iOS permission guidance. Hover styles apply only when hover is available.
+The camera fills the viewport at every size. Start and message content, the result sheet, and history panel use a centered 480px phone cap and 420px tablet cap; tablet camera controls use 320px. The installed app permits rotation. The result sheet caps its height at 85dvh and keeps the value scrollable so actions remain reachable in short landscape viewports. The video and frozen canvas share `object-fit: cover`; the detection outline remains in source-frame coordinates, so both crop and scale together. Resizing the result remeasures its value field. iPadOS with a Mac user agent and multiple touch points already receives iOS permission guidance. Hover styles apply only when hover is available.
+
+## Design pass: iPad standalone
+
+Reading this as: a camera-first scanner for quick iPad and iPhone use, restrained and practical, keeping its shelf-label identity. The camera and value label remain the signature elements. All five screens operate within one light/dark system.
+
+The observed clipping has two linked causes. `black-translucent` permits the status bar to cover web content, while viewport-height app and dialog boxes can extend beyond the available standalone webview. The top inset may be zero when the status bar has already reduced that webview. The status bar now uses `default`, which Apple documents as placing web content below it. The app and History dialog attach to available viewport edges; top padding still accommodates a nonzero inset. `html` and `body` cannot scroll. These changes need real iPad confirmation because Chromium does not emulate iPadOS standalone chrome.
+
+| ID | Severity | Location | Problem | Proposed fix | Confidence |
+|---|---|---|---|---|---|
+| A01 | CRITICAL | `index.html:15`, `src/styles.css:164`, `src/styles.css:653`; iPad scan and History screenshots | Top pill and History heading meet or cross opaque status chrome. | Use below-bar style and fixed viewport shell and panel. | HIGH: device screenshots and source geometry. |
+| A02 | HIGH | `src/styles.css:115`, `src/main.ts:714`; iPad History screenshot | Pointer tap leaves a heavy focus outline on the programmatically focused heading. | Keep focus, gate visible rings on last keyboard input. | HIGH: device screenshot and focus call. |
+| A03 | MEDIUM | `src/styles.css:411`, `src/styles.css:428`; iPad scan screenshot | Hidden Light leaves empty grid slot, so two controls sit off center. | Center visible controls as one group. | HIGH: device screenshot and layout source. |
+| A04 | MEDIUM | `src/styles.css:565`; result sheet on iPad portrait | Minimum 40vh height leaves unused space above actions. | Let content set height; retain short-screen maximum. | HIGH: source rule and rendered capture. |
+| A05 | MEDIUM | `src/styles.css:753`; History empty on iPad | Vertically centered empty text amplifies the unused tablet height. | Place empty explanation below heading with scale spacing. | HIGH: device screenshot and rendered capture. |
+| A06 | LOW | `src/styles.css:814`; tablet message, result, History and camera bar | The 480px phone cap makes tablet actions and panel rows broad. | Use 420px reading surfaces and a 320px camera bar on wide screens. | MED: rendered captures; preference within locked system. |
+
+Roadmap: A01 fixed shell and bar style, S, low risk; A02 input modality class, S, low risk; A03 visible flex group, S, low risk; A04 remove minimum height, S, low risk; A05 top-align empty text, S, low risk; A06 narrow wide-screen caps, S, low risk. No palette, type, icon, radius, flow, or copy change. The system font is a deliberate offline choice, not an unconsidered default.
+
+Nielsen heuristic scores, 0 to 4, from source and Chromium captures:
+
+| Heuristic | Score | Evidence |
+|---|---:|---|
+| System status | 4 | The pill, copied status, and history count report state. |
+| Match to real world | 4 | The result uses the printed barcode value as its label. |
+| User control | 4 | Scan again, Back to scanning, and cancel clear remain available. |
+| Consistency | 4 | One yellow action color and the same action row pattern recur. |
+| Error prevention | 3 | Clear requires confirmation; the camera permission path remains platform dependent. |
+| Recognition | 4 | Controls carry visible labels and history rows show format and time. |
+| Flexibility | 3 | History supports repeat copying; no shortcut was verified. |
+| Minimalist design | 4 | The camera screen keeps only status, guide, and relevant controls. |
+| Error recovery | 3 | Clipboard and permission failures show next steps; hardware recovery is unverified. |
+| Help | 3 | Camera hints and permission guidance exist; device wording is unverified. |
+
+Hardware and VoiceOver behavior remain unverified.
+
+Verification: `rtk npm run build` exited 0. `scripts/screens.mjs` captured 31 screens in Chromium and reported no problems with layout, document scroll, CSP, clipboard, focus modality, or one, two, and three camera controls. Its standalone case uses a shorter viewport and a served CSS file with a 32px top inset. Screenshots were reviewed for scanning, result, History, start, and landscape, including 320px width. No Lighthouse run or real iPad retest. The requested full content-shape and quantity stress harness was not run.
+
+Sources accessed 2026-12-10: [Apple Safari HTML Reference, Supported Meta Tags, iOS web app scope](https://developer.apple.com/library/archive/documentation/AppleApplications/Reference/SafariHTMLRef/Articles/MetaTags.html); [W3C, Understanding WCAG 2.2 SC 2.4.13 Focus Appearance](https://www.w3.org/WAI/WCAG22/Understanding/focus-appearance). The W3C page supports preserving a visible keyboard focus indicator, not suppressing pointer focus globally.
+
+The History header uses the title type scale, row-aligned padding, a quieter count, and a surface divider with existing theme tokens.

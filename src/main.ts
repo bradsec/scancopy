@@ -711,6 +711,8 @@ window.addEventListener("popstate", () => {
 
 document.addEventListener("pointerdown", unlockBeep, { once: true });
 document.addEventListener("keydown", unlockBeep, { once: true });
+document.addEventListener("pointerdown", () => document.documentElement.classList.remove("keyboard-input"));
+document.addEventListener("keydown", () => document.documentElement.classList.add("keyboard-input"));
 
 function fillStaticText(): void {
   document.querySelectorAll("[data-app-name]").forEach((node) => {

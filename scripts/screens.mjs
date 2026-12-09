@@ -122,6 +122,8 @@ async function newPage(browser, scheme, { init = [], clipboard = false, device =
 async function shot(page, name) {
   // Let dialog and status transitions settle.
   await page.waitForTimeout(400);
+  const scroll = await page.evaluate(() => ({ height: innerHeight, document: document.scrollingElement.scrollHeight }));
+  if (scroll.document > scroll.height) problems.push(`${name}: document scroll ${scroll.document} > ${scroll.height}`);
   await page.screenshot({ path: join(outDir, name) });
   console.log(`wrote ${name}`);
 }
@@ -241,6 +243,62 @@ try {
   const ipadTouch = () => Object.defineProperty(navigator, "maxTouchPoints", { get: () => 5 });
   const landscape = { width: 1180, height: 820 };
   const phoneLandscape = { ...iphone, viewport: { width: 844, height: 390 }, deviceScaleFactor: 2 };
+  const narrowPhone = { ...iphone, viewport: { width: 320, height: 640 }, deviceScaleFactor: 2 };
+
+  {
+    const { context, page } = await newPage(plainCamera, "light", { device: narrowPhone });
+    await shot(page, "tablet-iphone-320-start-light.png");
+    await startCamera(page);
+    await shot(page, "tablet-iphone-320-scanning-light.png");
+    await page.locator("#ctrl-history").click();
+    await shot(page, "tablet-iphone-320-history-light.png");
+    await context.close();
+  }
+
+  // A standalone webview may already exclude the opaque status bar while
+  // still reporting an inset. Serve the CSS from this script to satisfy CSP.
+  const standalone = { ...ipad, viewport: { width: 1180, height: 788 } };
+  {
+    const { context, page } = await newPage(plainCamera, "light", { init: [ipadTouch], device: standalone });
+    await page.route("**/standalone-test.css", (route) => route.fulfill({
+      contentType: "text/css", body: ":root { --safe-top: 32px; }",
+    }));
+    await page.addStyleTag({ url: `${URL}standalone-test.css` });
+    await startCamera(page);
+    await shot(page, "tablet-ipad-standalone-scanning-light.png");
+    const controlLayout = await page.evaluate(() => {
+      const light = document.querySelector("#ctrl-light");
+      const swap = document.querySelector("#ctrl-switch");
+      const bar = document.querySelector(".camera-bar");
+      const center = () => {
+        const visible = [...bar.querySelectorAll(".cam-ctrl")].filter((button) => !button.hidden);
+        const edges = visible.map((button) => button.getBoundingClientRect());
+        return Math.abs((edges[0].left + edges.at(-1).right) / 2 - innerWidth / 2) <= 1;
+      };
+      const one = center();
+      swap.hidden = false;
+      const two = center();
+      light.hidden = false;
+      const three = center();
+      light.hidden = true;
+      swap.hidden = true;
+      return one && two && three;
+    });
+    if (!controlLayout) problems.push("standalone scanning: controls not centered for 1, 2, or 3 buttons");
+    await page.locator("#ctrl-history").click();
+    await shot(page, "tablet-ipad-standalone-history-light.png");
+    const topVisible = await page.evaluate(() =>
+      document.querySelector("#pill").getBoundingClientRect().top >= 0 &&
+      document.querySelector("#history-title").getBoundingClientRect().top >= 0);
+    if (!topVisible) problems.push("standalone: top content clipped");
+    const noPointerRing = await page.locator("#history-title").evaluate((node) => getComputedStyle(node).outlineStyle === "none");
+    if (!noPointerRing) problems.push("standalone history: pointer focus ring visible");
+    await page.keyboard.press("Tab");
+    const keyboardRing = await page.evaluate(() => document.documentElement.classList.contains("keyboard-input") &&
+      getComputedStyle(document.activeElement).outlineStyle !== "none");
+    if (!keyboardRing) problems.push("standalone history: keyboard focus ring missing");
+    await context.close();
+  }
 
   // Keep each iPad state alive during rotation so resizing exercises the live app.
   {

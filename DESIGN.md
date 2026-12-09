@@ -113,12 +113,15 @@ instant color change. Haptic vibration still fires (not visual motion).
 
 ## Layout
 
-- Grid: single column. Camera video fills the viewport. Message content,
-  camera controls, result sheet, and history panel use a centered 480px cap.
+- Grid: single column. A fixed app shell fills the available viewport without
+  document scrolling. Message content, result sheet, and history panel use a
+  centered 480px cap on phones and 420px on wider screens. Camera controls
+  use a centered 320px cap on wider screens.
 - Breakpoints: `compact` < 600px wide (primary), `wide` >= 600px. Height
-  < 560px (landscape phone): sheets cap at 85vh and scroll; bottom bar
+  < 560px (landscape phone): sheets cap at 85dvh and scroll; bottom bar
   stays. Portrait is the designed orientation; landscape must not break.
-- Safe areas: `viewport-fit=cover`. Top chrome padding
+- Safe areas: `viewport-fit=cover`; the standalone status bar uses `default`
+  so the webview starts below opaque system chrome. Top chrome padding
   `max(space-3, env(safe-area-inset-top))`; bottom bar and sheet action
   rows add `env(safe-area-inset-bottom)`; side padding adds left/right
   insets. Scrollable panels get bottom padding equal to the action row
@@ -149,8 +152,8 @@ All interactive targets at least 48 x 48 CSS px (WCAG 2.2 SC 2.5.8 needs
   48px circle of rgba(0,0,0,0.55), `type-control-label` below in white.
   Torch is a toggle with `aria-pressed`; pressed state fills the circle
   `accent` with `on-accent` icon and the label changes "Light" to
-  "Light on". Hidden (not disabled) when unsupported; slots keep fixed
-  positions (left torch, center history, right switch).
+  "Light on". Hidden (not disabled) when unsupported; visible controls form
+  one centered group for any count.
 - **Status pill**: over video, top center below the safe area, rgba(0,0,0,
   0.55) fill, white `type-small`, `radius-pill`. Non-interactive.
 - **Viewfinder**: four 28px L-shaped corners, 4px stroke, white. Lock
@@ -166,7 +169,8 @@ All interactive targets at least 48 x 48 CSS px (WCAG 2.2 SC 2.5.8 needs
 - **Status line**: icon (16px) + `type-small` text. Copied: `success`
   check. Not copied: `text-muted` info icon. Failed: `error` icon.
 - **Result sheet**: `surface`, `radius-sheet` top corners, `shadow-sheet`,
-  bottom-anchored, padding 16 + safe area. Contents top to bottom: format
+  bottom-anchored, content-height on tall screens, padding 16 + safe area.
+  Contents top to bottom: format
   tag, value label, status line, action row (Copy | Scan again, equal
   widths, 12px gap).
 - **History row**: full-width button, min 64px tall, padding 12/16, value
@@ -195,6 +199,8 @@ All interactive targets at least 48 x 48 CSS px (WCAG 2.2 SC 2.5.8 needs
 - Meaning never by color alone: every state change also changes text,
   icon shape, or `aria-pressed`.
 - Every screen has a single h1 (visually hidden on the camera screen).
+- Programmatic focus stays in place; visible focus rings follow keyboard
+  input and clear after pointer input.
 
 ## Open items
 
