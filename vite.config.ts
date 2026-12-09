@@ -23,6 +23,7 @@ function appStrings(): Plugin {
 }
 
 export default defineConfig({
+  base: "./",
   plugins: [appStrings()],
   build: {
     target: "es2022",

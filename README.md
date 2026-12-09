@@ -18,6 +18,12 @@ The app name is defined once in `src/app-name.ts`; UI strings live in `src/strin
 - Output directory: `dist`
 - Environment variable: `NODE_VERSION=22`
 
+## GitHub Pages
+
+In Settings > Pages, set Source to GitHub Actions. Push to `main` or run the workflow manually to deploy. GitHub Pages gets its CSP from the meta tag in `index.html`.
+
+Set the custom domain in Pages settings. For `barcoda.bradsec.com`, add DNS record `CNAME barcoda -> bradsec.github.io` with DNS only.
+
 ## Library credits
 
 - `barcode-detector`: MIT
