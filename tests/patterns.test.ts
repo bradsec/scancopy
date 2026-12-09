@@ -70,7 +70,7 @@ test("normalizeDigits maps O, I, l, S, B only in digit-like runs", () => {
   assert.equal(normalizeDigits("12A4"), "12A4", "other letters: not a number");
 });
 
-test("starts-with finds the full alphanumeric run and normalizes the digit part", () => {
+test("starts-with trims sentence punctuation and normalizes the digit part", () => {
   const lines = [line(["Report", 0], ["QP12345678S,", 100], ["ref", 300], ["55", 400])];
   const matches = findMatches({ kind: "starts", letters: "QP" }, lines);
   assert.deepEqual(matches.map((m) => m.value), ["QP123456785"]);
@@ -80,6 +80,49 @@ test("starts-with finds the full alphanumeric run and normalizes the digit part"
 test("starts-with matches words with the exact-case prefix and a suffix", () => {
   const lines = [line(["thisexample", 0], ["Thisexample", 150], ["This", 300])];
   assert.deepEqual(findMatches({ kind: "starts", letters: "This" }, lines).map((m) => m.value), ["Thisexample"]);
+});
+
+test("starts-with keeps internal punctuation and trims sentence wrappers", () => {
+  const pattern = { kind: "starts", letters: "EXAMPLE" } as const;
+  for (const [input, expected] of [
+    ["EXAMPLE1234.567", "EXAMPLE1234.567"],
+    ["EXAMPLE-1234-5678-0", "EXAMPLE-1234-5678-0"],
+    ["EXAMPLE_1234(ABC)", "EXAMPLE_1234(ABC)"],
+    ["EXAMPLE12.", "EXAMPLE12"],
+    ["(EXAMPLE-12)", "EXAMPLE-12"],
+    ["EXAMPLE/12/AB", "EXAMPLE/12/AB"],
+    ["“EXAMPLE-12]!”", "EXAMPLE-12"],
+    ["[EXAMPLE_1234(ABC)]", "EXAMPLE_1234(ABC)"],
+    ["EXAMPLE(12))", "EXAMPLE(12)"],
+    ["EXAMPLE/", "EXAMPLE/"],
+  ]) {
+    assert.deepEqual(findMatches(pattern, [line([input, 0])]).map((m) => m.value), [expected], input);
+  }
+});
+
+test("starts-with counts separators toward total length", () => {
+  const lines = [line(["EXAMPLE/12/AB.", 0], ["EXAMPLE12AB", 200])];
+  const matches = findMatches({ kind: "starts", letters: "EXAMPLE", length: 13 }, lines);
+  assert.deepEqual(matches.map((m) => m.value), ["EXAMPLE/12/AB"]);
+});
+
+test("starts-with normalizes each eligible run and preserves separators", () => {
+  const lines = [line(["EXAMPLE-O5B", 0], ["EXAMPLE/O5B-SB_12A(I2)", 200])];
+  const matches = findMatches({ kind: "starts", letters: "EXAMPLE" }, lines);
+  assert.deepEqual(matches.map((m) => m.value), ["EXAMPLE-058", "EXAMPLE/058-SB_12A(12)"]);
+});
+
+test("starts-with uses line whitespace and unions split word boxes for nearest selection", () => {
+  const lines = [{
+    ...line(["EXAMPLE", 0], ["-12", 70], ["/AB", 100], ["EXAMPLE99", 150]),
+    text: "EXAMPLE-12/AB EXAMPLE99\n",
+  }];
+  const matches = findMatches({ kind: "starts", letters: "EXAMPLE" }, lines);
+  assert.deepEqual(matches, [
+    { value: "EXAMPLE-12/AB", bbox: box(0, 0, 130, 20) },
+    { value: "EXAMPLE99", bbox: box(150, 0, 240, 20) },
+  ]);
+  assert.equal(pickNearest(matches, 125, 10)?.value, "EXAMPLE-12/AB");
 });
 
 test("starts-with respects the whole word's length", () => {
@@ -105,8 +148,16 @@ test("digits matches whole numeric tokens of the exact length only", () => {
   assert.deepEqual(findMatches({ kind: "digits", count: 2 }, lines).map((m) => m.value), ["55"]);
 });
 
+test("digits doesn't match inside punctuated chunks or split word boxes", () => {
+  const lines = [
+    line(["EXAMPLE-1234-5678-0", 0], ["1234.5678", 220], ["EXAMPLE/1234/AB", 340]),
+    { ...line(["EXAMPLE-", 0], ["1234", 80]), text: "EXAMPLE-1234" },
+  ];
+  assert.deepEqual(findMatches({ kind: "digits", count: 4 }, lines), []);
+});
+
 test("custom matches across words and unions their boxes", () => {
-  const lines = [line(["Report", 0], ["QP123456789", 100])];
+  const lines = [{ ...line(["Report", 0], ["QP123456789", 100]), text: "ReportQP123456789" }];
   const matches = findMatches({ kind: "custom", source: "Report QP\\d+" }, lines);
   assert.equal(matches.length, 1);
   assert.equal(matches[0].value, "Report QP123456789");

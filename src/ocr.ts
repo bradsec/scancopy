@@ -106,7 +106,10 @@ export class TextReader {
     for (const block of data.blocks ?? []) {
       for (const paragraph of block.paragraphs) {
         for (const line of paragraph.lines) {
-          lines.push({ words: line.words.map((word) => ({ text: word.text, bbox: word.bbox })) });
+          lines.push({
+            text: line.text,
+            words: line.words.map((word) => ({ text: word.text, bbox: word.bbox })),
+          });
         }
       }
     }

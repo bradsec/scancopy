@@ -34,6 +34,7 @@ export interface OcrWord {
 }
 
 export interface OcrLine {
+  text?: string;
   words: OcrWord[];
 }
 
@@ -48,6 +49,7 @@ export const RECENT_CAP = 8;
 const REGEX_MAX = 200;
 
 const DIGIT_LOOKALIKES: Record<string, string> = { O: "0", I: "1", l: "1", S: "5", B: "8" };
+const OPENING_BRACKETS: Partial<Record<string, string>> = { ")": "(", "]": "[", "}": "{" };
 
 function parseLength(raw: string): number | null {
   const text = raw.trim();
@@ -132,24 +134,38 @@ export function normalizeDigits(run: string): string {
   return run.replace(/[OIlSB]/g, (ch) => DIGIT_LOOKALIKES[ch]);
 }
 
-function tokens(text: string): string[] {
-  return text.match(/[A-Za-z0-9]+/g) ?? [];
+function trimSentencePunctuation(text: string): string {
+  return text.replace(/^[.,;:!?'"‘’“”]+|[.,;:!?'"‘’“”]+$/g, "");
 }
 
-function matchWord(pattern: Pattern & { kind: "starts" | "digits" }, text: string): string | null {
-  for (const token of tokens(text)) {
-    if (pattern.kind === "digits") {
-      const value = normalizeDigits(token);
-      if (value.length === pattern.count && /^[0-9]+$/.test(value)) return value;
-      continue;
+function trimChunk(chunk: string): string {
+  const token = trimSentencePunctuation(chunk);
+  const closer = token.at(-1);
+  const opener = closer && OPENING_BRACKETS[closer];
+  if (!opener) return token;
+
+  // Find the opener for the final bracket, accounting for nested pairs.
+  let depth = 1;
+  for (let i = token.length - 2; i >= 0; i--) {
+    if (token[i] === closer) depth++;
+    if (token[i] === opener) depth--;
+    if (depth === 0) {
+      return i === 0 ? trimSentencePunctuation(token.slice(1, -1)) : token;
     }
-    const prefixLength = pattern.letters.length;
-    if (token.length <= prefixLength) continue;
-    if (!token.startsWith(pattern.letters)) continue;
-    if (pattern.length && token.length !== pattern.length) continue;
-    return pattern.letters + normalizeDigits(token.slice(prefixLength));
   }
-  return null;
+  return trimSentencePunctuation(token.slice(0, -1));
+}
+
+function matchChunk(pattern: Pattern & { kind: "starts" | "digits" }, chunk: string): string | null {
+  const token = trimChunk(chunk);
+  if (pattern.kind === "digits") {
+    const value = normalizeDigits(token);
+    return value.length === pattern.count && /^[0-9]+$/.test(value) ? value : null;
+  }
+  const prefixLength = pattern.letters.length;
+  if (token.length <= prefixLength || !token.startsWith(pattern.letters)) return null;
+  if (pattern.length !== undefined && [...token].length !== pattern.length) return null;
+  return pattern.letters + token.slice(prefixLength).replace(/[A-Za-z0-9]+/g, normalizeDigits);
 }
 
 function union(boxes: Bbox[]): Bbox {
@@ -161,25 +177,56 @@ function union(boxes: Bbox[]): Bbox {
   };
 }
 
-// Custom patterns may span words, so they run on each line's text with
-// single spaces between words and map the match back to the words it covers.
-function matchLine(source: string, line: OcrLine): TextMatch[] {
-  const words = line.words.filter((word) => word.text.trim() !== "");
-  const spans: { start: number; end: number; bbox: Bbox }[] = [];
+interface WordSpan {
+  start: number;
+  end: number;
+  bbox: Bbox;
+}
+
+function joinWords(line: OcrLine): { text: string; spans: WordSpan[] } {
+  const spans: WordSpan[] = [];
   let text = "";
-  for (const word of words) {
-    if (text) text += " ";
+  for (const word of line.words) {
     const value = word.text.trim();
+    if (!value) continue;
+    if (text) text += " ";
     spans.push({ start: text.length, end: text.length + value.length, bbox: word.bbox });
     text += value;
   }
+  return { text, spans };
+}
+
+function locateWords(line: OcrLine): { text: string; spans: WordSpan[] } {
+  const { text } = line;
+  if (text === undefined) return joinWords(line);
+  const spans: WordSpan[] = [];
+  let end = 0;
+  for (const word of line.words) {
+    const value = word.text.trim();
+    if (!value) continue;
+    const start = text.indexOf(value, end);
+    if (start < 0 || text.slice(end, start).trim()) return joinWords(line);
+    end = start + value.length;
+    spans.push({ start, end, bbox: word.bbox });
+  }
+  return text.slice(end).trim() ? joinWords(line) : { text, spans };
+}
+
+function boxesForSpan(spans: WordSpan[], start: number, end: number): Bbox[] {
+  return spans.filter((span) => span.start < end && span.end > start).map((span) => span.bbox);
+}
+
+// Custom patterns may span words, so they run on each line's text with
+// single spaces between words and map the match back to the words it covers.
+function matchLine(source: string, line: OcrLine): TextMatch[] {
+  const { text, spans } = joinWords(line);
   const found: TextMatch[] = [];
   for (const match of text.matchAll(new RegExp(source, "g"))) {
     if (!match[0]) continue;
     const start = match.index;
     const end = start + match[0].length;
-    const covered = spans.filter((span) => span.start < end && span.end > start);
-    if (covered.length) found.push({ value: match[0], bbox: union(covered.map((span) => span.bbox)) });
+    const boxes = boxesForSpan(spans, start, end);
+    if (boxes.length) found.push({ value: match[0], bbox: union(boxes) });
   }
   return found;
 }
@@ -191,9 +238,12 @@ export function findMatches(pattern: Pattern, lines: OcrLine[]): TextMatch[] {
       found.push(...matchLine(pattern.source, line));
       continue;
     }
-    for (const word of line.words) {
-      const value = matchWord(pattern, word.text);
-      if (value) found.push({ value, bbox: word.bbox });
+    const { text, spans } = locateWords(line);
+    for (const chunk of text.matchAll(/\S+/g)) {
+      const value = matchChunk(pattern, chunk[0]);
+      if (!value) continue;
+      const boxes = boxesForSpan(spans, chunk.index, chunk.index + chunk[0].length);
+      if (boxes.length) found.push({ value, bbox: union(boxes) });
     }
   }
   return found;
