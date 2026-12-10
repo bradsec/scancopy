@@ -8,11 +8,13 @@
   --text-muted: #475569;
   --border-control: #64748b;
   --divider: #e2e8f0;
-  --accent: #4f46e5;
-  --accent-tint: #eef2ff;
-  --accent-hover: #4338ca;
-  --accent-active: #3730a3;
-  --on-accent: #ffffff;
+  --accent: #ffd23f;
+  --accent-tint: #fff4c4;
+  --accent-hover: #f2c52e;
+  --accent-active: #e6b91f;
+  --on-accent: #16181a;
+  --accent-edge: #16181a;
+  --accent-indicator: #806200;
   --label-paper: #ffffff;
   --label-ink: #0f172a;
   --success: #1d7a3a;
@@ -21,11 +23,11 @@
   --error-fill: #e11d48;
   --error-fill-hover: #be123c;
   --error-fill-active: #9f1239;
-  --focus-ring: #4f46e5;
+  --focus-ring: #16181a;
   /* Camera chrome sits on dark fills over video in both themes. */
-  --cam-accent: #818cf8;
-  --on-cam-accent: #0b1020;
-  --cam-lock: #a5b4fc;
+  --cam-accent: #ffd23f;
+  --on-cam-accent: #16181a;
+  --cam-lock: #ffd23f;
   --chrome-fill: rgba(0, 0, 0, 0.55);
   --frozen-dim: rgba(0, 0, 0, 0.4);
   --shadow-sheet: 0 -8px 24px rgba(0, 0, 0, 0.25);
@@ -64,15 +66,17 @@
     --text-muted: #94a3b8;
     --border-control: #64748b;
     --divider: #334155;
-    --accent: #818cf8;
-    --accent-tint: #2a2b5e;
-    --accent-hover: #a5b4fc;
-    --accent-active: #c7d2fe;
-    --on-accent: #0b1020;
+    --accent: #ffd23f;
+    --accent-tint: #3b321c;
+    --accent-hover: #f2c52e;
+    --accent-active: #e6b91f;
+    --on-accent: #16181a;
+    --accent-edge: var(--accent);
+    --accent-indicator: var(--accent);
     --success: #7bd88f;
     --error: #fb7185;
     --error-tint: #3f1525;
-    --focus-ring: #a5b4fc;
+    --focus-ring: #ffd23f;
   }
 }
 
@@ -202,7 +206,7 @@ html:not(.keyboard-input) :focus-visible {
 
 .btn-primary {
   background: var(--accent);
-  border-color: var(--accent);
+  border-color: var(--accent-edge);
   color: var(--on-accent);
 }
 
@@ -380,7 +384,7 @@ html:not(.keyboard-input) :focus-visible {
   --vf-width: min(92vw, 560px);
 }
 .camera[data-mode="read"] .corner {
-  filter: drop-shadow(0 0 2px #0b1020);
+  filter: drop-shadow(0 0 2px #16181a);
 }
 
 .corner {
@@ -983,11 +987,11 @@ dialog.closing::backdrop {
   border: 0;
   border-radius: var(--radius-pill);
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.35);
+  background: var(--chrome-fill);
   color: var(--cam-accent);
 }
 .ocr-progress::-webkit-progress-bar {
-  background: rgba(255, 255, 255, 0.35);
+  background: var(--chrome-fill);
 }
 .ocr-progress::-webkit-progress-value {
   background: var(--cam-accent);
@@ -1051,10 +1055,10 @@ dialog.closing::backdrop {
   gap: var(--space-2);
   width: 100%;
   min-height: 64px;
-  border: 2px solid #0b1020;
+  border: 2px solid #16181a;
   border-radius: var(--radius-control);
   background: #fff;
-  color: #0b1020;
+  color: #16181a;
   font-size: 1.125rem;
   font-weight: 600;
   cursor: pointer;
@@ -1130,13 +1134,13 @@ dialog.closing::backdrop {
   background: var(--divider);
 }
 .pattern-load .ocr-progress {
-  color: var(--accent);
+  color: var(--accent-indicator);
 }
 .pattern-load .ocr-progress::-webkit-progress-value {
-  background: var(--accent);
+  background: var(--accent-indicator);
 }
 .pattern-load .ocr-progress::-moz-progress-bar {
-  background: var(--accent);
+  background: var(--accent-indicator);
 }
 .pattern-scroll {
   flex: 1 1 auto;
@@ -1213,7 +1217,7 @@ dialog.closing::backdrop {
 }
 .active-tag {
   background: var(--accent);
-  border-color: var(--accent);
+  border-color: var(--accent-edge);
   color: var(--on-accent);
   font-size: 0.8125rem;
   line-height: 1rem;
@@ -1375,8 +1379,10 @@ dialog.closing::backdrop {
 }
 .chars-field input:checked {
   background: var(--accent);
+  border-color: var(--accent-edge);
 }
 .chars-field input:checked::before {
+  border-color: var(--on-accent);
   transform: translateX(20px);
 }
 .keyboard-input .chars-field input:focus-visible {

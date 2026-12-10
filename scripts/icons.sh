@@ -13,7 +13,7 @@ for size in 32 180 192 512; do
   magick "$output" -alpha off -define png:color-type=2 "$output"
 done
 
-magick -size 512x512 xc:'#4F46E5' \
+magick -size 512x512 xc:'#FFD23F' \
   \( public/icon-512.png -resize 400x400 \) \
   -gravity center -composite public/icon-maskable-512.png
 

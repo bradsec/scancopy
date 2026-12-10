@@ -748,10 +748,10 @@ function strokeOutline(points: readonly { x: number; y: number }[]): void {
   points.forEach((p, i) => (i === 0 ? frameContext.moveTo(p.x, p.y) : frameContext.lineTo(p.x, p.y)));
   frameContext.closePath();
   // Matches --on-cam-accent and --cam-lock in styles.css.
-  frameContext.strokeStyle = "#0B1020";
+  frameContext.strokeStyle = "#16181A";
   frameContext.lineWidth = 8 / scale;
   frameContext.stroke();
-  frameContext.strokeStyle = "#A5B4FC";
+  frameContext.strokeStyle = "#FFD23F";
   frameContext.lineWidth = 4 / scale;
   frameContext.stroke();
   frameContext.restore();
