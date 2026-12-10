@@ -9,7 +9,14 @@ export type ReadBlock =
   | { kind: "steps"; text: string; steps: { number: number; text: string; words: MarkedWord[] }[]; checkOrder: boolean }
   | { kind: "unreadable"; text: string; words: MarkedWord[] };
 export type ReadPart = { number: number; blocks: ReadBlock[] };
-export type ReadDocument = { parts: ReadPart[]; unclearWords: number; unclearCells: number; tableLayoutFailed: boolean };
+export type ReadDocument = { parts: ReadPart[]; unclearWords: number };
+
+// The single place unclearWords is derived; callers never set it by hand.
+export function buildReadDocument(parts: ReadPart[]): ReadDocument {
+  const unclearWords = parts.flatMap((part) => part.blocks).reduce((count, block) => count + (block.kind === "steps"
+    ? block.steps.flatMap((step) => step.words) : block.words).filter((word) => word.unclear).length, 0);
+  return { parts, unclearWords };
+}
 
 const marked = (line: OcrLine): MarkedWord[] => line.words.map((word) => ({ ...word, unclear: word.confidence < 60 }));
 const lineText = (line: OcrLine): string => line.words.map((word) => word.text).join(" ").trim() || line.text.trim();

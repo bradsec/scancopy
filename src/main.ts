@@ -9,7 +9,7 @@ import { nextScanArea, readScanAreas, SCAN_AREA_KEY, type ScanAreas } from "./sc
 import { ScanHistory, formatScanTime } from "./history.ts";
 import { TextReader } from "./ocr.ts";
 import { readGuideCrop, cropReadStill } from "./read-crop.ts";
-import { structurePage, type MarkedWord, type ReadDocument } from "./read-structure.ts";
+import { buildReadDocument, structurePage, type MarkedWord, type ReadDocument } from "./read-structure.ts";
 import { readText } from "./read-history.ts";
 import { sentenceChunks, speechUnits } from "./read-sentences.ts";
 import { ReadSpeech, type SpeechEngine, type SpeechState } from "./speech.ts";
@@ -438,6 +438,8 @@ el.messageHistory.addEventListener("click", () => openHistory("message"));
 // ---------------------------------------------------------------------------
 // Camera lifecycle
 
+const cameraProfile = (): "scan" | "read" => mode === "read" ? "read" : "scan";
+
 async function startCamera(
   { resuming = false, pause = resuming }: { resuming?: boolean; pause?: boolean } = {},
 ): Promise<void> {
@@ -447,8 +449,9 @@ async function startCamera(
   const ready = mode === "read" ? Promise.resolve() : loadDetector();
 
   let live: boolean;
+  const profile = cameraProfile();
   try {
-    live = await camera.start(mode === "read" ? "read" : "scan");
+    live = await camera.start(profile);
   } catch (error) {
     starting = false;
     if (resuming) showMessage("paused");
@@ -472,6 +475,12 @@ async function startCamera(
     // The page went away while the permission prompt or start was pending.
     camera.stop();
     resumeOnReturn = true;
+    return;
+  }
+  if (profile !== cameraProfile()) {
+    // The mode crossed into or out of Read while this start was pending.
+    camera.stop();
+    void startCamera({ resuming, pause });
     return;
   }
 
@@ -499,7 +508,7 @@ function showCameraView(): void {
   sizeVideoCover();
   updateGuideBand();
   updateCameraControls();
-  if (!el.result.open && !el.chooser.open && !el.history.open && !el.patterns.open) {
+  if (!el.result.open && !el.chooser.open && !el.history.open && !el.patterns.open && !readSheetOpen()) {
     if (mode === "text") setPill(textIdlePill());
     else if (mode === "read") setPill(ocrState === "loading" ? loadText() : S.READ_PILL_READY);
     else setPill(detector ? barcodePill() : S.PILL_LOADING);
@@ -570,6 +579,7 @@ function resumeScanning(pause = false): void {
   if (scanPauseTimer) return;
   if (mode === "read") {
     showLiveVideo();
+    if (ocrState === "idle") ensureOcr();
     setPill(ocrState === "loading" ? loadText() : S.READ_PILL_READY);
     return;
   }
@@ -581,6 +591,17 @@ function resumeScanning(pause = false): void {
   if (!detector) return;
   showLiveVideo();
   startLoop();
+}
+
+function readSheetOpen(): boolean {
+  return el.readProcessing.open || el.readFailure.open || el.readResult.open;
+}
+
+// Leaves a Read sheet for the live view. A hide while the sheet was open
+// stopped the camera without a resume request, so start it here.
+function returnToLiveCamera(): void {
+  showLiveVideo();
+  if (!camera.active) void startCamera();
 }
 
 function showLiveVideo(): void {
@@ -598,7 +619,8 @@ function suspendCamera(): boolean {
   // stream is released on arrival instead of running in the background.
   const pending = starting;
   if (!camera.active && !pending) return false;
-  resumeOnReturn = pending || (!el.camera.hidden && !el.result.open && !el.chooser.open && !el.history.open);
+  // A Read sheet restarts the camera itself when it returns to the live view.
+  resumeOnReturn = pending || (!el.camera.hidden && !el.result.open && !el.chooser.open && !el.history.open && !readSheetOpen());
   stopLoop();
   camera.stop();
   return true;
@@ -1336,6 +1358,7 @@ window.addEventListener("popstate", () => {
 
 function setMode(next: Mode): void {
   if (mode === next) return;
+  const previous = mode;
   readToken++;
   readStill = null;
   ocrBusy = false;
@@ -1344,7 +1367,10 @@ function setMode(next: Mode): void {
   stopLoop();
   candidate = null;
   renderMode();
-  if (camera.active) {
+  // Only Read uses a different stream profile; a restart between Barcode and
+  // Text would flash the view and reset pinch zoom. A pending start checks
+  // the profile when it settles.
+  if (camera.active && (next === "read") !== (previous === "read")) {
     camera.stop();
     void startCamera();
   }
@@ -1769,6 +1795,12 @@ if ("speechSynthesis" in window) {
     pause: () => window.speechSynthesis.pause(),
     resume: () => window.speechSynthesis.resume(),
     getVoices: () => window.speechSynthesis.getVoices(),
+    onVoicesChanged: typeof window.speechSynthesis.addEventListener === "function"
+      ? (listener) => {
+        window.speechSynthesis.addEventListener("voiceschanged", listener);
+        return () => window.speechSynthesis.removeEventListener("voiceschanged", listener);
+      }
+      : undefined,
     get paused() { return window.speechSynthesis.paused; },
   };
   speech = new ReadSpeech(engine, updateSpeech);
@@ -1816,7 +1848,7 @@ async function processRead(still: HTMLCanvasElement, token: number): Promise<voi
     const blocks = await reader.readPage(still);
     if (token !== readToken || mode !== "read") return;
     const part = structurePage(blocks);
-    const document: ReadDocument = { parts: [part], unclearWords: 0, unclearCells: 0, tableLayoutFailed: false };
+    const document = buildReadDocument([part]);
     const text = readText(document);
     if (!text.trim()) { readFailure(S.READ_FAIL_NONE, false); return; }
     readStage(S.READ_STAGE_PERCENT(100), 100);
@@ -1871,6 +1903,7 @@ async function takeReadPhoto(): Promise<void> {
         } finally { URL.revokeObjectURL(url); }
       }
     } else dimensions = photo;
+    if (token !== readToken) return;
     const crop = readGuideCrop(el.viewfinder.getBoundingClientRect(), el.video.getBoundingClientRect(), dimensions,
       { width: el.video.videoWidth, height: el.video.videoHeight });
     if (!crop) throw new Error("Read guide is outside the camera image");
@@ -1907,7 +1940,7 @@ el.readCancel.addEventListener("click", () => {
   el.readShutter.disabled = false;
   el.readProcessing.close();
   el.readShutterLabel.textContent = S.READ_SHUTTER;
-  showLiveVideo();
+  returnToLiveCamera();
   el.readShutter.focus();
 });
 el.readProcessing.addEventListener("cancel", (event) => { event.preventDefault(); el.readCancel.click(); });
@@ -1915,15 +1948,19 @@ el.readRetry.addEventListener("click", () => {
   if (!readStill || ocrBusy) return;
   el.readFailure.close();
   el.readProcessing.showModal();
+  el.readStage.focus();
   ocrBusy = true;
   void processRead(readStill, ++readToken);
 });
 el.readRetake.addEventListener("click", () => {
   readStill = null;
   el.readFailure.close();
-  showLiveVideo();
+  returnToLiveCamera();
   el.readShutter.focus();
 });
+// Escape or a back gesture closes the sheet natively; treat it as Retake so
+// the frozen frame and the old still are dropped.
+el.readFailure.addEventListener("cancel", (event) => { event.preventDefault(); el.readRetake.click(); });
 el.readDone.addEventListener("click", () => {
   if (speechState === "speaking" || speechState === "paused") announce(S.READ_STOPPED);
   speech?.stop();

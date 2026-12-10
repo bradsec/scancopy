@@ -1,5 +1,5 @@
 import { getStorage } from "./history.ts";
-import type { MarkedWord, ReadBlock, ReadDocument } from "./read-structure.ts";
+import { buildReadDocument, type MarkedWord, type ReadBlock, type ReadDocument, type ReadPart } from "./read-structure.ts";
 import { S } from "./strings.ts";
 
 export type SavedRead = { id: string; time: number; title: string; document: ReadDocument; truncated: boolean };
@@ -7,7 +7,6 @@ export type SavedRead = { id: string; time: number; title: string; document: Rea
 const KEY = "read-history-v1";
 const CAP = 20;
 const MAX_BYTES = 32 * 1024;
-const blank = (): ReadDocument => ({ parts: [], unclearWords: 0, unclearCells: 0, tableLayoutFailed: false });
 const text = (value: unknown): value is string => typeof value === "string";
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const serialize = (value: unknown): string => JSON.stringify(value, (key, item) => key === "bbox" ? undefined : item);
@@ -33,18 +32,15 @@ function cleanBlock(value: unknown): ReadBlock | null {
 }
 
 function cleanDocument(value: unknown): ReadDocument | null {
-  if (!record(value) || !Array.isArray(value.parts) || typeof value.tableLayoutFailed !== "boolean") return null;
-  const result = blank();
-  result.tableLayoutFailed = value.tableLayoutFailed;
+  if (!record(value) || !Array.isArray(value.parts)) return null;
+  const parts: ReadPart[] = [];
   for (const part of value.parts) {
     if (!record(part) || !Number.isSafeInteger(part.number) || !Array.isArray(part.blocks)) return null;
     const blocks = part.blocks.map(cleanBlock);
     if (blocks.some((block) => !block)) return null;
-    result.parts.push({ number: part.number as number, blocks: blocks as ReadBlock[] });
+    parts.push({ number: part.number as number, blocks: blocks as ReadBlock[] });
   }
-  result.unclearWords = Number.isSafeInteger(value.unclearWords) && (value.unclearWords as number) >= 0 ? value.unclearWords as number : 0;
-  result.unclearCells = Number.isSafeInteger(value.unclearCells) && (value.unclearCells as number) >= 0 ? value.unclearCells as number : 0;
-  return result;
+  return buildReadDocument(parts);
 }
 
 export function readText(document: ReadDocument): string {
@@ -103,13 +99,7 @@ export class ReadHistory {
       entry.truncated = true;
       if (!readText(entry.document).trim()) return { ok: false };
     }
-    if (entry.truncated) {
-      const blocks = entry.document.parts.flatMap((part) => part.blocks);
-      entry.document.unclearWords = blocks.reduce((count, block) => count + (block.kind === "steps"
-        ? block.steps.flatMap((step) => step.words).filter((word) => word.unclear).length
-        : block.words.filter((word) => word.unclear).length), 0);
-      entry.document.unclearCells = 0;
-    }
+    if (entry.truncated) entry.document = buildReadDocument(entry.document.parts);
     const next = [entry, ...this.#entries].slice(0, CAP);
     try { this.#storage.setItem(KEY, serialize(next)); }
     catch { return { ok: false }; }

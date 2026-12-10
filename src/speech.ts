@@ -14,8 +14,14 @@ export type SpeechEngine = {
   pause(): void;
   resume(): void;
   getVoices(): { lang: string }[];
+  // Subscribes to voice list changes; returns the unsubscribe function.
+  onVoicesChanged?(listener: () => void): () => void;
   paused?: boolean;
 };
+
+// Some browsers fill the voice list after the first getVoices() call. One
+// short wait keeps the first tap from reporting speech as unavailable.
+const VOICE_WAIT_MS = 1000;
 
 export class ReadSpeech {
   private engine: SpeechEngine;
@@ -43,12 +49,28 @@ export class ReadSpeech {
     this.index = 0;
     this.restartOnResume = false;
     if (!units.length) return;
-    if (!this.engine.getVoices().length) {
-      this.state = "unavailable";
-      this.changed(this.state, this.index);
-      return;
-    }
-    this.next();
+    if (this.engine.getVoices().length) { this.next(); return; }
+    if (!this.engine.onVoicesChanged) { this.unavailable(); return; }
+    const generation = this.generation;
+    let settled = false;
+    let unsubscribe = (): void => undefined;
+    const settle = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      unsubscribe();
+      if (generation !== this.generation) return;
+      if (this.engine.getVoices().length) this.next();
+      else this.unavailable();
+    };
+    const timer = setTimeout(settle, VOICE_WAIT_MS);
+    unsubscribe = this.engine.onVoicesChanged(settle);
+    if (settled) unsubscribe();
+  }
+
+  private unavailable(): void {
+    this.state = "unavailable";
+    this.changed(this.state, this.index);
   }
 
   private next(): void {

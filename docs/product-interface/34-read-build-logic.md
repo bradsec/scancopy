@@ -308,3 +308,76 @@ Screens: passed, including Read capture, cancel, blank failure, and Barcode/Text
 
 - Actual audio, iPhone and Android voice behavior, VoiceOver overlap and ignored pause require device checks.
 - Missing `speechSynthesis` control hiding was reviewed in source but not exercised in a browser test.
+
+# Review fixes (35)
+
+## Spec read and assumptions
+
+Building: fixes for review findings F1 to F9 in 35-read-review.md for Read mode users. Done means each finding is fixed or answered with evidence, and tests, build and screens pass.
+
+- F3: excluding the Read sheets from `resumeOnReturn` leaves the camera stopped after a hide during processing or failure. Assumption: Cancel and Retake restart the camera when it is not running (`returnToLiveCamera`), as Done already does.
+- F6: wait 1000 ms at most for `voiceschanged`, once per tap, only when the voice list is empty and the engine can report changes.
+- F8: `unclearWords` stays and is derived from marked words; a stored value is ignored on load and recounted.
+
+## Spec coverage
+
+| Finding | Change | Test |
+|---|---|---|
+| F1 Escape on failure sheet | src/main.ts: `cancel` handler on `#read-failure` runs Retake | screens: Escape on the failure sheet returns to live, unfrozen video and focuses the shutter |
+| F2 Cancel during decode | src/main.ts: token check after the decode, before the freeze | None (browser timing; traced) |
+| F3 Hide during a Read sheet | src/main.ts: `readSheetOpen()` in `suspendCamera` and the `showCameraView` guard; Cancel and Retake use `returnToLiveCamera` | None (needs page hide during OCR; traced) |
+| F4 Restart on every mode change | src/main.ts: `setMode` restarts only when crossing into or out of Read; `startCamera` restarts once when the profile changed while the start was pending | screens: Barcode while Done's Read restart is pending settles on the 1280 scan request; Barcode to Text makes no new camera request |
+| F5 Restored Read mode never loads OCR | src/main.ts: `resumeScanning` Read branch calls `ensureOcr()` when idle | Covered by existing screens Read flow; no unit test (DOM) |
+| F6 Late voices | src/speech.ts: bounded wait for voice changes; src/main.ts: engine subscribes to `voiceschanged` | tests/speech.test.ts: late voices speak, timeout reports unavailable, stop during the wait stays idle |
+| F7 Light theme sentence cue | src/styles.css: current sentence underline uses `--accent-edge` | Screens render; contrast from 40-yellow-palette.md tokens |
+| F8 Nutrition fields | src/read-structure.ts: `buildReadDocument` derives `unclearWords`; `unclearCells` and `tableLayoutFailed` removed from type, history validation and main | tests/read-structure.test.ts, tests/read-history.test.ts: count across blocks and steps; saved reads without nutrition fields load and recount |
+| F9 Retry focus | src/main.ts: Retry focuses `#read-stage` | None (focus only; matches first pass) |
+
+## Design decisions
+
+- Reused the existing `starting` guard and `camera.start` generation: a pending start compares its profile with the current mode when it settles, so no new state is needed for F4.
+- `readSheetOpen()` and `returnToLiveCamera()` are the only new helpers in main.ts; both have more than one caller.
+- `buildReadDocument` is the one place `unclearWords` is computed; history load and truncation call it.
+- The voice wait is optional on `SpeechEngine` (`onVoicesChanged`); engines without it keep the old immediate "unavailable".
+
+## Self-review
+
+- R1 | LOW | src/speech.ts | a synchronous `voiceschanged` during subscribe would leave the listener attached | unsubscribe after subscribe when already settled; fixed.
+- No other findings.
+
+## Verification evidence
+
+```text
+rtk npm test
+# tests 90
+# pass 90
+# fail 0
+```
+
+```text
+rtk npm run build
+✓ built in 107ms
+```
+
+```text
+PLAYWRIGHT_MODULE=... node scripts/screens.mjs
+Screens: passed, including Read capture, cancel, blank failure, and Barcode/Text checks
+exit=0
+```
+
+New unit tests failed before the change for the intended reasons (missing `buildReadDocument` export, `tableLayoutFailed` validation rejecting documents, speech reporting "unavailable" at once).
+
+## Out of scope and adjacent notes
+
+- 33-read-plan.md still lists the old `ReadDocument` shape and nutrition types; its scope change section already records the drop, so it was left as a plan record.
+
+## Docs
+
+- This section only. No README or changelog change: no user-facing command or setting changed.
+
+### Unverified
+
+- The new screens checks for F1 and F4 were not run against the old code to show them failing.
+- F2, F3 and F5 were traced in source and not reproduced in a browser.
+- F6: browsers that fill voices late, and whether 1000 ms is enough on them, need device checks.
+- Android back gesture on the failure sheet, iOS frame capture after F4, and pinch zoom kept across Barcode/Text need real devices.

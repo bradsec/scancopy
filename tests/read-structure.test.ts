@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { structurePage, type OcrBlock, type ReadWord } from "../src/read-structure.ts";
+import { buildReadDocument, structurePage, type OcrBlock, type ReadWord } from "../src/read-structure.ts";
 
 const box = (x0: number, y0: number, x1 = x0 + 20, y1 = y0 + 10) => ({ x0, y0, x1, y1 });
 const line = (text: string, y: number, confidence = 90, x = 0) => ({
@@ -40,4 +40,14 @@ test("keeps uncertain words and source boxes; mostly uncertain line is unreadabl
 test("keeps column order when blocks arrive interleaved", () => {
   const part = structurePage([block(line("Left one", 0, 90, 0)), block(line("Right one", 0, 90, 200)), block(line("Left two", 20, 90, 0)), block(line("Right two", 20, 90, 200))]);
   assert.deepEqual(part.blocks.map((entry) => entry.text), ["Left one", "Left two", "Right one", "Right two"]);
+});
+
+test("document counts the words marked unclear across blocks and steps", () => {
+  const unclearLine = line("Read 509 now", 0);
+  unclearLine.words[1].confidence = 30;
+  const part = structurePage([block(unclearLine, line("bad noise", 15, 30))]);
+  const steps = { kind: "steps" as const, text: "", checkOrder: false, steps: [{ number: 1, text: "Shake", words: [{ text: "Shake", confidence: 20, bbox: box(0, 0), unclear: true }] }] };
+  const document = buildReadDocument([part, { number: 2, blocks: [steps] }]);
+  assert.equal(document.unclearWords, 4);
+  assert.deepEqual(Object.keys(document).sort(), ["parts", "unclearWords"]);
 });

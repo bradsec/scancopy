@@ -7,7 +7,7 @@ const document = (): ReadDocument => ({ parts: [{ number: 1, blocks: [
   { kind: "heading", text: "Directions", words: [] },
   { kind: "paragraph", text: "Keep cool.", words: [] },
   { kind: "steps", text: "", checkOrder: false, steps: [{ number: 2, text: "Shake well", words: [] }] },
-] }], unclearWords: 0, unclearCells: 0, tableLayoutFailed: false });
+] }], unclearWords: 0 });
 
 function storage(fail = false): Storage {
   const data = new Map<string, string>();
@@ -92,9 +92,20 @@ test("truncation updates uncertainty counts to retained content", () => {
   const value = document();
   value.parts[0].blocks = [{ kind: "heading", text: "Directions", words: [] }, { kind: "paragraph", text: "x".repeat(34000), words: [{ text: "x", confidence: 0, unclear: true, bbox: { x0: 1, y0: 1, x1: 2, y1: 2 } }] }];
   value.unclearWords = 1;
-  value.unclearCells = 0;
   const saved = new ReadHistory().save(value);
   assert.equal(saved.ok, true);
   assert.equal(saved.entry?.truncated, true);
   assert.equal(saved.entry?.document.unclearWords, 0);
+});
+
+test("saved reads need no nutrition fields and recount unclear words on load", () => {
+  const localStorage = storage();
+  localStorage.setItem("read-history-v1", JSON.stringify([{ id: "x", time: 1, title: "Directions", truncated: false, document: { unclearWords: 9, parts: [{ number: 1, blocks: [
+    { kind: "paragraph", text: "Keep cool.", words: [{ text: "Keep", unclear: true }] },
+  ] }] } }]));
+  (globalThis as { window?: unknown }).window = { localStorage };
+  const entries = new ReadHistory().entries;
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].document.unclearWords, 1);
+  assert.deepEqual(Object.keys(entries[0].document).sort(), ["parts", "unclearWords"]);
 });

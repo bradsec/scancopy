@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { ReadSpeech, type SpeechEngine } from "../src/speech.ts";
 import type { SpeechUnit } from "../src/read-sentences.ts";
@@ -89,4 +89,38 @@ test("engine failure reports an error instead of advancing", () => {
   engine.speak = () => { throw new Error("voice failed"); };
   speech.start(units);
   assert.equal(states.at(-1)?.state, "error");
+});
+
+test("waits once for late voices before reporting unavailable", () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const voices: { lang: string }[] = [];
+    const listeners: (() => void)[] = [];
+    const { speech, spoken, states, engine } = fixture(voices);
+    engine.onVoicesChanged = (listener) => { listeners.push(listener); return () => listeners.splice(listeners.indexOf(listener), 1); };
+    speech.start(units);
+    assert.equal(spoken.length, 0);
+    assert.notEqual(states.at(-1)?.state, "unavailable");
+    voices.push({ lang: "en-AU" });
+    listeners[0]();
+    assert.equal(spoken[0]?.text, "First.");
+    assert.equal(listeners.length, 0);
+
+    const late = fixture([]);
+    const lateListeners: (() => void)[] = [];
+    late.engine.onVoicesChanged = (listener) => { lateListeners.push(listener); return () => lateListeners.splice(lateListeners.indexOf(listener), 1); };
+    late.speech.start(units);
+    mock.timers.tick(5000);
+    assert.equal(late.states.at(-1)?.state, "unavailable");
+    assert.equal(lateListeners.length, 0);
+
+    const stopped = fixture([]);
+    stopped.engine.onVoicesChanged = () => () => undefined;
+    stopped.speech.start(units);
+    stopped.speech.stop();
+    mock.timers.tick(5000);
+    assert.equal(stopped.states.at(-1)?.state, "idle");
+  } finally {
+    mock.timers.reset();
+  }
 });

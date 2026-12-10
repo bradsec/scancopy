@@ -169,6 +169,19 @@ const fakeSpeech = () => {
   Element.prototype.scrollIntoView = function (options) { window.speechScroll = options; };
 };
 
+// Records each camera request so a check can tell whether a mode switch
+// restarted the stream and which profile the latest stream used.
+const recordStreams = () => {
+  const getUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+  window.cameraRequests = [];
+  navigator.mediaDevices.getUserMedia = async (constraints) => {
+    const request = { width: constraints?.video?.width?.ideal, stream: null };
+    window.cameraRequests.push(request);
+    request.stream = await getUserMedia(constraints);
+    return request.stream;
+  };
+};
+
 // Chromium's fake media UI reports camera permission as granted, which makes
 // the app start the camera on load (the return-visit path). Report "prompt"
 // so each run begins at the Start screen like a first visit.
@@ -288,7 +301,7 @@ try {
 
   for (const scheme of ["light", "dark"]) {
     {
-      const { context, page } = await newPage(readCamera, scheme, { device: iphone, clipboard: true, init: [fakeSpeech] });
+      const { context, page } = await newPage(readCamera, scheme, { device: iphone, clipboard: true, init: [fakeSpeech, recordStreams] });
       await startCamera(page);
       await page.locator("#mode-read").click();
       if (await page.locator("#ctrl-area").isVisible() || await page.locator("#ctrl-type").isVisible()) problems.push(`${scheme}: Read shows Area or Type`);
@@ -337,9 +350,19 @@ try {
       await page.locator("#read-result-text").evaluate((node) => { node.textContent = "<script>alert(1)</script>"; });
       if (await page.locator("#read-result-text script").count() || await page.locator("#read-result-text").textContent() !== "<script>alert(1)</script>") problems.push(`${scheme}: OCR script became markup`);
       await page.locator("#read-done").click();
+      // Barcode while the Read restart from Done is still pending: the start
+      // settles with the Read profile and must restart once at the scan profile.
       await page.locator("#mode-barcode").click();
       if (!await page.locator("#ctrl-type").isVisible()) problems.push(`${scheme}: Barcode Type missing after Read`);
+      const scanLive = () => {
+        const last = window.cameraRequests.at(-1);
+        return last?.width === 1280 && last.stream?.active && document.querySelector("#video").srcObject === last.stream;
+      };
+      await page.waitForFunction(scanLive, null, { timeout: 10000 }).catch(() => problems.push(`${scheme}: Barcode after Read did not settle on the scan profile`));
+      const requestsBefore = await page.evaluate(() => window.cameraRequests.length);
       await page.locator("#mode-text").click();
+      await page.waitForTimeout(1000);
+      if (await page.evaluate(() => window.cameraRequests.length) !== requestsBefore || !await page.evaluate(scanLive)) problems.push(`${scheme}: Barcode to Text restarted the camera`);
       if (!await page.locator("#ctrl-pattern").isVisible()) problems.push(`${scheme}: Text Pattern missing after Read`);
       await closeContext(context);
     }
@@ -357,6 +380,14 @@ try {
       if (!await page.locator("#read-failure-reason").textContent()) problems.push(`${scheme}: Read failure has no reason`);
       await page.locator("#read-retake").click();
       if (!await page.locator("#read-shutter").isVisible()) problems.push(`${scheme}: Retake did not return to camera`);
+      await page.locator("#read-shutter").click();
+      await page.locator("#read-failure[open]").waitFor({ timeout: 30000 });
+      await page.keyboard.press("Escape");
+      const live = await page.evaluate(() => !document.querySelector("#read-failure").open &&
+        !document.querySelector("#video").hidden && !document.querySelector("#video").paused &&
+        document.querySelector("#frame").hidden && !document.querySelector("#viewfinder").classList.contains("locked"));
+      if (!live) problems.push(`${scheme}: Escape on the Read failure sheet left the frame frozen`);
+      if (!await page.locator("#read-shutter:focus").count()) problems.push(`${scheme}: Escape on the Read failure sheet did not focus the shutter`);
       await closeContext(context);
     }
     // 01 Start screen, with history so the History link shows.
