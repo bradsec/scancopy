@@ -660,6 +660,36 @@ try {
     await shot(page, "tablet-iphone-320-history-light.png");
     await closeContext(context);
   }
+  {
+    const { context, page } = await newPage(barcodeCamera, "light", { clipboard: true, device: smallPhone });
+    await startCamera(page);
+    await page.locator("#result-status[data-state='copied']").waitFor({ timeout: 15000 });
+    await shot(page, "tablet-iphone-320-result-copied-light.png");
+    await closeContext(context);
+  }
+  {
+    const { context, page } = await newPage(plainCamera, "light", { init: [seedPatterns, seedActivePattern], device: smallPhone });
+    await startCamera(page);
+    await page.locator("#mode-text").click();
+    await shot(page, "tablet-iphone-320-text-scanning-light.png");
+    await page.locator("#ctrl-pattern").click();
+    await page.locator("#patterns[open]").waitFor();
+    await shot(page, "tablet-iphone-320-text-patterns-light.png");
+    await closeContext(context);
+  }
+  {
+    const { context, page } = await newPage(readCamera, "light", { clipboard: true, device: smallPhone, init: [fakeSpeech] });
+    await startCamera(page);
+    await page.locator("#mode-read").click();
+    await shot(page, "tablet-iphone-320-read-camera-light.png");
+    await page.locator("#read-shutter").click();
+    await page.locator("#read-result[open]").waitFor({ timeout: 30000 });
+    await shot(page, "tablet-iphone-320-read-result-light.png");
+    await page.locator("#read-aloud").click();
+    await page.waitForFunction(() => document.querySelector("#read-aloud").textContent === "Pause");
+    await shot(page, "tablet-iphone-320-read-speaking-light.png");
+    await closeContext(context);
+  }
 
   // A standalone webview may already exclude the opaque status bar while
   // still reporting an inset. Serve the CSS from this script to satisfy CSP.

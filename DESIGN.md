@@ -179,7 +179,9 @@ All interactive targets at least 48 x 48 CSS px (WCAG 2.2 SC 2.5.8 needs
   Torch is a toggle with `aria-pressed` and a fixed label and name,
   "Light"; the pressed state shows only as the circle filled `cam-accent`
   with an `on-cam-accent` icon. Hidden (not disabled) when unsupported; visible controls form
-  one centered group for any count. Scan area appears in both modes; its
+  one centered group for any count, `space-6` apart, narrowing to no less
+  than `space-2` so all four (Light, History, Area, Zoom reset) fit a 320px
+  screen. The label chip under the circle uses `radius-label`. Scan area appears in both modes; its
   label shows the current fraction and its accessible name starts with
   that label, then spells out the height ("Area 1/4, quarter height"). Changing size pauses detection for 1.5 seconds.
   Zoom reset appears only while a pinch has moved the zoom off its
@@ -244,13 +246,15 @@ All interactive targets at least 48 x 48 CSS px (WCAG 2.2 SC 2.5.8 needs
   `frozen-dim`. Top: an `aria-hidden` marker layer with every candidate's
   detected outline and number badge, pointer targets at least 48 x 48
   (badge above box, smaller box above larger). Bottom: result-sheet look
-  with heading "{n} codes found", muted "Choose the one to copy.", History
+  with heading "{n} codes found", muted "Choose the one to copy." 4px
+  under it (as in the History header), History
   rows led by the number badge (format tag, value), and a full-width
   secondary Scan again. Focus starts on row 1. Escape equals Scan again.
   Backdrop taps do nothing. Landscape under 560px tall and at least 600px
   wide: end side sheet, min(360px, 45vw), fade only.
 - **Pattern summary**: non-interactive camera chrome below the status
   pill, "Looking for {pattern}", hidden while the panel or result is open.
+  Same padding as the status pill (8/16), so the stacked pills share edges.
 - **OCR progress bar**: 6px determinate bar, shown only while the loader
   reports progress; `cam-accent` on camera chrome, `accent` on the panel.
   Each bar takes its name from the visible loading text beside it.
@@ -273,6 +277,16 @@ All interactive targets at least 48 x 48 CSS px (WCAG 2.2 SC 2.5.8 needs
   `text-muted` "Pattern: {pattern}" above the status line. The outline is
   the matched word box padded 6px. Text-mode guide corners carry a soft
   dark drop shadow so they stay visible on white paper.
+- **Reader dock**: `surface`, padding `space-3` plus the bottom safe
+  area. Every dock button is 56px tall, in equal-column rows with
+  `space-2` gaps (three or four across at 320px). Speech and copy status
+  lines are `type-small` with `space-2` between them and the buttons. The
+  Done confirmation stacks Save and close, Keep reading, and Discard full
+  width on phones and puts them in one row when 12rem each fits. Reading
+  column end actions (Add more, Retake) are 56px secondary buttons,
+  `space-3` apart, `space-5` below the safety note, which is `type-small`.
+- **Read failure tips**: the Advanced disclosure component (48px summary,
+  drawn chevron), not the browser default marker.
 - **Message screen** (start, errors, paused): `bg`, wordmark top-left
   (`type-body` 600, plain text), headline `type-title`, body `type-body`
   max 34ch, actions pinned to the bottom (primary above tertiary).
