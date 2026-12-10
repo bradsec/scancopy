@@ -31,6 +31,7 @@ const DUR_BASE_MS = 200;
 // Minimum gap between decode attempts: about 6 per second keeps phones cool
 // while still finding a code well inside the 1 s target.
 const DETECT_INTERVAL_MS = 160;
+const SCAN_PAUSE_MS = 1500;
 const RESCAN_COOLDOWN_MS = 2000;
 const LONG_VALUE = 200;
 const LARGE_VALUE_MAX = 24;
@@ -150,6 +151,7 @@ let starting = false;
 let resumeOnReturn = false;
 let loopToken = 0;
 let lastDetect = 0;
+let scanPauseTimer = 0;
 let hintTimer = 0;
 let pillTimer = 0;
 let liveTimer = 0;
@@ -298,7 +300,7 @@ el.messagePrimary.addEventListener("click", () => {
     window.location.reload();
   } else if (action) {
     unlockBeep();
-    void startCamera();
+    void startCamera({ pause: action === "resume" });
   }
 });
 
@@ -307,7 +309,9 @@ el.messageHistory.addEventListener("click", () => openHistory("message"));
 // ---------------------------------------------------------------------------
 // Camera lifecycle
 
-async function startCamera(options: { resuming?: boolean } = {}): Promise<void> {
+async function startCamera(
+  { resuming = false, pause = resuming }: { resuming?: boolean; pause?: boolean } = {},
+): Promise<void> {
   if (starting) return;
   starting = true;
   if (!el.message.hidden) setPrimaryBusy(true);
@@ -318,7 +322,7 @@ async function startCamera(options: { resuming?: boolean } = {}): Promise<void> 
     live = await camera.start();
   } catch (error) {
     starting = false;
-    if (options.resuming) showMessage("paused");
+    if (resuming) showMessage("paused");
     else showMessage(error instanceof CameraError ? error.kind : "failed");
     return;
   }
@@ -343,6 +347,7 @@ async function startCamera(options: { resuming?: boolean } = {}): Promise<void> 
   }
 
   showCameraView();
+  if (pause) resumeScanning(true);
 
   try {
     await ready;
@@ -351,7 +356,7 @@ async function startCamera(options: { resuming?: boolean } = {}): Promise<void> 
     showMessage("no-scanner");
     return;
   }
-  resumeScanning();
+  if (camera.active) resumeScanning();
 }
 
 function showCameraView(): void {
@@ -387,7 +392,7 @@ function setControlLabel(button: HTMLButtonElement, text: string): void {
 
 function setPill(text: string): void {
   window.clearTimeout(pillTimer);
-  el.pill.textContent = text;
+  el.pill.textContent = scanPauseTimer ? S.PILL_GET_READY : text;
 }
 
 function flashPill(text: string): void {
@@ -399,19 +404,35 @@ function flashPill(text: string): void {
 }
 
 // Starts or restarts live scanning if nothing covers the camera.
-function resumeScanning(): void {
+function resumeScanning(pause = false): void {
   if (el.camera.hidden || el.result.open || el.history.open || el.patterns.open) return;
-  if (!camera.active) {
-    void startCamera();
+  if (document.hidden) {
+    if (pause) resumeOnReturn = true;
     return;
   }
+  if (starting) return;
+  if (!camera.active) {
+    void startCamera({ pause });
+    return;
+  }
+  if (pause) {
+    stopLoop();
+    showLiveVideo();
+    setPill(S.PILL_GET_READY);
+    scanPauseTimer = window.setTimeout(() => {
+      scanPauseTimer = 0;
+      resumeScanning();
+    }, SCAN_PAUSE_MS);
+    return;
+  }
+  if (scanPauseTimer) return;
   if (mode === "text") {
     resumeText();
     return;
   }
+  setPill(detector ? S.PILL_SCANNING : S.PILL_LOADING);
   if (!detector) return;
   showLiveVideo();
-  setPill(S.PILL_SCANNING);
   startLoop();
 }
 
@@ -425,15 +446,20 @@ function showLiveVideo(): void {
   });
 }
 
+function suspendCamera(): boolean {
+  // A start may still be pending; stop() makes it stale so its
+  // stream is released on arrival instead of running in the background.
+  const pending = starting;
+  if (!camera.active && !pending) return false;
+  resumeOnReturn = pending || (!el.camera.hidden && !el.result.open && !el.history.open);
+  stopLoop();
+  camera.stop();
+  return true;
+}
+
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
-    // A start may still be pending; stop() makes it stale so its
-    // stream is released on arrival instead of running in the background.
-    const pending = starting;
-    if (!camera.active && !pending) return;
-    resumeOnReturn = pending || (!el.camera.hidden && !el.result.open && !el.history.open);
-    stopLoop();
-    camera.stop();
+    if (!suspendCamera()) return;
     updateCameraControls();
     announce(S.LIVE_PAUSED);
   } else {
@@ -451,9 +477,9 @@ function resumePending(): boolean {
   return true;
 }
 
-window.addEventListener("pagehide", () => {
-  stopLoop();
-  camera.stop();
+window.addEventListener("pagehide", suspendCamera);
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) resumePending();
 });
 
 // ---------------------------------------------------------------------------
@@ -478,6 +504,8 @@ function startLoop(): void {
 function stopLoop(): void {
   loopToken++;
   window.clearTimeout(hintTimer);
+  window.clearTimeout(scanPauseTimer);
+  scanPauseTimer = 0;
 }
 
 function scheduleTick(token: number): void {
@@ -642,7 +670,7 @@ async function scanAgain(): Promise<void> {
   ignoreUntil = performance.now() + RESCAN_COOLDOWN_MS;
   current = null;
   el.ctrlHistory.focus();
-  resumeScanning();
+  resumeScanning(true);
 }
 
 el.btnScanAgain.addEventListener("click", () => void scanAgain());
@@ -802,7 +830,7 @@ async function finishCloseHistory(): Promise<void> {
   await closeDialog(el.history);
   if (historyOrigin === "camera") {
     el.ctrlHistory.focus();
-    resumeScanning();
+    resumeScanning(true);
   } else {
     if (el.messageHistory.hidden) el.messageTitle.focus();
     else el.messageHistory.focus();
@@ -836,7 +864,7 @@ function setMode(next: Mode): void {
     }
     if (ocrState === "ready") announce(S.LIVE_PATTERN_ACTIVE(patternLabel(activePattern)));
   }
-  resumeScanning();
+  resumeScanning(true);
 }
 
 function renderMode(): void {
@@ -1288,7 +1316,7 @@ async function finishClosePatterns(): Promise<void> {
   opener.focus();
   if (patternsCloseMessage) announce(patternsCloseMessage);
   patternsCloseMessage = "";
-  resumeScanning();
+  resumeScanning(true);
 }
 
 // ---------------------------------------------------------------------------

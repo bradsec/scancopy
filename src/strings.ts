@@ -38,6 +38,7 @@ export const S = {
   HISTORY_LINK: "History",
   LIVE_CAMERA_ON: "Camera on. Point at a barcode.",
 
+  PILL_GET_READY: "Get ready",
   PILL_SCANNING: "Point at a barcode",
   PILL_LOADING: "Loading scanner",
   PILL_HINT: "Hold steady, a hand's width away",

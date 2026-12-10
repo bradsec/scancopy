@@ -8,6 +8,8 @@ In Text mode, choose "Starts with", "Exactly N digits", or a custom regular expr
 
 The app name is defined once in `src/app-name.ts`; UI strings live in `src/strings.ts`.
 
+The camera preview stays live during a 1.5-second pause in detection after Scan again, a mode change, closing History or Patterns back to the camera, or returning to the page. Scan again also ignores the previous value for 2 seconds.
+
 ## Scripts
 
 - `npm run dev`: start the local development server.
