@@ -116,19 +116,24 @@ const el = {
   recentTitle: $("recent-title"),
   recentEmpty: $("recent-empty"),
   recentList: $<HTMLUListElement>("recent-list"),
-  chooseStarts: $<HTMLButtonElement>("choose-starts"),
+  chooseCode: $<HTMLButtonElement>("choose-code"),
   chooseDigits: $<HTMLButtonElement>("choose-digits"),
   advanced: $<HTMLDetailsElement>("advanced"),
   advancedSummary: $("advanced-summary"),
   chooseCustom: $<HTMLButtonElement>("choose-custom"),
   patternForm: $<HTMLFormElement>("pattern-form"),
   formTitle: $("form-title"),
-  fieldLetters: $("field-letters"),
+  fieldPrefix: $("field-prefix"),
+  fieldSuffix: $("field-suffix"),
+  fieldChars: $("field-chars"),
   fieldLength: $("field-length"),
   fieldDigits: $("field-digits"),
   fieldRegex: $("field-regex"),
-  inputLetters: $<HTMLInputElement>("input-letters"),
+  inputPrefix: $<HTMLInputElement>("input-prefix"),
+  inputSuffix: $<HTMLInputElement>("input-suffix"),
   inputLength: $<HTMLInputElement>("input-length"),
+  charsLetters: $<HTMLInputElement>("chars-letters"),
+  charsNumbers: $<HTMLInputElement>("chars-numbers"),
   inputDigits: $<HTMLInputElement>("input-digits"),
   inputRegex: $<HTMLInputElement>("input-regex"),
   patternsActions: $("patterns-actions"),
@@ -192,7 +197,7 @@ let candidate: ReturnType<typeof confirmTextRead>["candidate"] = null;
 let textHintShown = false;
 let patternsOpener: HTMLElement = el.ctrlPattern;
 let patternsCloseMessage = "";
-let formKind: FormKind = "starts";
+let formKind: FormKind = "code";
 let editing: Pattern | null = null;
 const ocrCanvas = document.createElement("canvas");
 const ocrContext = ocrCanvas.getContext("2d", { alpha: false, willReadFrequently: true });
@@ -374,6 +379,7 @@ function showCameraView(): void {
   const wasHidden = el.camera.hidden;
   el.message.hidden = true;
   el.camera.hidden = false;
+  sizeVideoCover();
   updateGuideBand();
   updateCameraControls();
   if (!el.result.open && !el.history.open && !el.patterns.open) {
@@ -952,12 +958,31 @@ function updateGuideBand(): void {
   el.viewfinder.style.setProperty("--vf-free-height", `${Math.max(0, bottom - top)}px`);
 }
 
+function sizeVideoCover(): void {
+  // Safari can letterbox a live stream despite object-fit: cover.
+  const width = el.video.videoWidth;
+  const height = el.video.videoHeight;
+  const viewWidth = el.camera.clientWidth;
+  const viewHeight = el.camera.clientHeight;
+  if (!width || !height || !viewWidth || !viewHeight) return;
+  const scale = Math.max(viewWidth / width, viewHeight / height);
+  el.video.style.setProperty("--video-width", `${width * scale}px`);
+  el.video.style.setProperty("--video-height", `${height * scale}px`);
+}
+
+function updateCameraLayout(): void {
+  sizeVideoCover();
+  updateGuideBand();
+}
+
 const guideObserver = new ResizeObserver(updateGuideBand);
 guideObserver.observe(el.cameraTop);
 guideObserver.observe(el.cameraBottom);
-window.addEventListener("resize", updateGuideBand);
-window.addEventListener("orientationchange", updateGuideBand);
-window.visualViewport?.addEventListener("resize", updateGuideBand);
+el.video.addEventListener("loadedmetadata", sizeVideoCover);
+el.video.addEventListener("resize", sizeVideoCover);
+window.addEventListener("resize", updateCameraLayout);
+window.addEventListener("orientationchange", updateCameraLayout);
+window.visualViewport?.addEventListener("resize", updateCameraLayout);
 
 function loadText(): string {
   return ocrPercent === null ? S.TEXT_LOAD : S.TEXT_LOAD_PERCENT(ocrPercent);
@@ -1212,7 +1237,7 @@ function focusPatternList(): void {
   const first =
     el.recentList.querySelector<HTMLElement>(".recent-use[aria-current='true']") ??
     el.recentList.querySelector<HTMLElement>(".recent-use") ??
-    el.chooseStarts;
+    el.chooseCode;
   first.focus();
 }
 
@@ -1322,7 +1347,7 @@ function renderRecent(): void {
 }
 
 const formTitles: Record<FormKind, string> = {
-  starts: S.PATTERN_STARTS,
+  code: S.PATTERN_CODE,
   digits: S.PATTERN_DIGITS,
   custom: S.PATTERN_CUSTOM,
 };
@@ -1332,24 +1357,30 @@ function showForm(kind: FormKind, prefill: Pattern | null = null): void {
   editing = prefill;
   clearFieldErrors();
   el.formTitle.textContent = formTitles[kind];
-  el.fieldLetters.hidden = kind !== "starts";
-  el.fieldLength.hidden = kind !== "starts";
+  el.fieldPrefix.hidden = kind !== "code";
+  el.fieldSuffix.hidden = kind !== "code";
+  el.fieldLength.hidden = kind !== "code";
+  el.fieldChars.hidden = kind !== "code";
   el.fieldDigits.hidden = kind !== "digits";
   el.fieldRegex.hidden = kind !== "custom";
-  el.inputLetters.value = prefill?.kind === "starts" ? prefill.letters : "";
-  el.inputLength.value = prefill?.kind === "starts" && prefill.length ? String(prefill.length) : "";
+  el.inputPrefix.value = prefill?.kind === "code" ? prefill.prefix ?? "" : "";
+  el.inputSuffix.value = prefill?.kind === "code" ? prefill.suffix ?? "" : "";
+  el.inputLength.value = prefill?.kind === "code" && prefill.length ? String(prefill.length) : "";
+  el.charsLetters.checked = prefill?.kind === "code" && ["alpha", "alnum"].includes(prefill.chars);
+  el.charsNumbers.checked = prefill?.kind === "code" && ["digits", "alnum"].includes(prefill.chars);
   el.inputDigits.value = prefill?.kind === "digits" ? String(prefill.count) : "";
   el.inputRegex.value = prefill?.kind === "custom" ? prefill.source : "";
   el.patternsList.hidden = true;
   el.patternForm.hidden = false;
   el.btnPatternUse.hidden = false;
   el.patterns.querySelector(".pattern-scroll")?.scrollTo(0, 0);
-  const first = { starts: el.inputLetters, digits: el.inputDigits, custom: el.inputRegex }[kind];
+  const first = { code: el.inputPrefix, digits: el.inputDigits, custom: el.inputRegex }[kind];
   first.focus();
 }
 
 const fieldErrors: [HTMLInputElement, string][] = [
-  [el.inputLetters, "error-letters"],
+  [el.inputPrefix, "error-prefix"],
+  [el.inputSuffix, "error-suffix"],
   [el.inputLength, "error-length"],
   [el.inputDigits, "error-digits"],
   [el.inputRegex, "error-regex"],
@@ -1366,8 +1397,12 @@ function clearFieldErrors(): void {
 
 function errorTarget(error: PatternError): [HTMLInputElement, string] {
   switch (error) {
-    case "letters":
-      return [el.inputLetters, S.PATTERN_ERROR_LETTERS];
+    case "prefix":
+      return [el.inputPrefix, S.PATTERN_ERROR_PREFIX];
+    case "suffix":
+      return [el.inputSuffix, S.PATTERN_ERROR_SUFFIX];
+    case "rule":
+      return [el.inputPrefix, S.PATTERN_ERROR_RULE];
     case "length":
       return [el.inputLength, S.PATTERN_ERROR_LENGTH];
     case "range":
@@ -1384,7 +1419,7 @@ function errorTarget(error: PatternError): [HTMLInputElement, string] {
 }
 
 function formInput(): PatternInput {
-  if (formKind === "starts") return { kind: "starts", letters: el.inputLetters.value, length: el.inputLength.value };
+  if (formKind === "code") return { kind: "code", prefix: el.inputPrefix.value, suffix: el.inputSuffix.value, length: el.inputLength.value, chars: el.charsLetters.checked ? (el.charsNumbers.checked ? "alnum" : "alpha") : (el.charsNumbers.checked ? "digits" : "any") };
   if (formKind === "digits") return { kind: "digits", count: el.inputDigits.value };
   return { kind: "custom", source: el.inputRegex.value };
 }
@@ -1420,7 +1455,7 @@ function choosePattern(pattern: Pattern): void {
   requestClosePatterns();
 }
 
-el.chooseStarts.addEventListener("click", () => showForm("starts"));
+el.chooseCode.addEventListener("click", () => showForm("code"));
 el.chooseDigits.addEventListener("click", () => showForm("digits"));
 el.chooseCustom.addEventListener("click", () => showForm("custom"));
 
@@ -1495,12 +1530,14 @@ function fillStaticText(): void {
   el.patternsOff.textContent = S.PATTERN_STORAGE_OFF;
   el.recentTitle.textContent = S.PATTERN_RECENT;
   el.recentEmpty.textContent = S.PATTERN_RECENT_EMPTY;
-  el.chooseStarts.textContent = S.PATTERN_STARTS;
+  $("choose-code-label").textContent = S.PATTERN_CODE;
+  $("choose-code-hint").textContent = S.PATTERN_CODE_HINT;
   el.chooseDigits.textContent = S.PATTERN_DIGITS;
   el.advancedSummary.textContent = S.PATTERN_ADVANCED;
   el.chooseCustom.textContent = S.PATTERN_CUSTOM;
   const labels: [HTMLInputElement, string][] = [
-    [el.inputLetters, S.PATTERN_LETTERS],
+    [el.inputPrefix, S.PATTERN_PREFIX],
+    [el.inputSuffix, S.PATTERN_SUFFIX],
     [el.inputLength, S.PATTERN_TOTAL_LENGTH],
     [el.inputDigits, S.PATTERN_DIGIT_COUNT],
     [el.inputRegex, S.PATTERN_REGEX],
@@ -1509,8 +1546,13 @@ function fillStaticText(): void {
     const label = input.labels?.[0];
     if (label) label.textContent = text;
   }
-  $("help-letters").textContent = S.PATTERN_LETTERS_HELP;
+  $("help-prefix").textContent = S.PATTERN_PREFIX_HELP;
+  $("help-suffix").textContent = S.PATTERN_SUFFIX_HELP;
   $("help-length").textContent = S.PATTERN_TOTAL_LENGTH_HELP;
+  $("chars-legend").textContent = S.PATTERN_CHARACTERS;
+  $("chars-letters-label").textContent = S.PATTERN_CHARS_LETTERS;
+  $("chars-numbers-label").textContent = S.PATTERN_CHARS_NUMBERS;
+  $("help-chars").textContent = S.PATTERN_CHARS_HELP;
   $("help-regex").textContent = S.PATTERN_REGEX_HELP;
   el.btnPatternsCancel.textContent = S.PATTERN_CANCEL;
   el.btnPatternUse.textContent = S.PATTERN_USE;

@@ -218,7 +218,7 @@ All interactive targets at least 48 x 48 CSS px (WCAG 2.2 SC 2.5.8 needs
 - **Pattern panel**: result-sheet style (`surface`, `radius-sheet`,
   `shadow-sheet`, 85dvh cap, internal scroll). Heading, load status,
   Recent rows with an `accent-tint` active state and Active tag, bordered
-  Edit and Remove buttons, Starts with and Exactly digits option buttons,
+  Edit and Remove buttons, Code and Exactly digits option buttons,
   and an Advanced disclosure holding Custom pattern. Forms replace the list
   in place; fields have persistent labels, help text, and `error` text tied
   to the field. Remove confirms inside its row on `error-tint`, in a group

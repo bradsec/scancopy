@@ -86,15 +86,16 @@ const seedHistory = () => {
 };
 
 // Recent Text-mode patterns. With no last pattern, entering Text mode opens
-// the pattern panel; seedActivePattern makes "Starts with QP" active.
+// the pattern panel; seedActivePattern makes "Starts QP" active.
 const seedPatterns = () => {
   localStorage.setItem(
     "text-patterns-v1",
     JSON.stringify({
       recent: [
-        { kind: "starts", letters: "QP" },
+        { kind: "code", prefix: "QP", chars: "any" },
         { kind: "digits", count: 9 },
         { kind: "starts", letters: "PN", length: 10 },
+        { kind: "code", suffix: "-X", chars: "alnum" },
         { kind: "custom", source: "INV-[0-9]{6}" },
       ],
       last: null,
@@ -160,6 +161,11 @@ async function shot(page, name) {
   await page.waitForTimeout(400);
   const scroll = await page.evaluate(() => ({ height: innerHeight, document: document.scrollingElement.scrollHeight }));
   if (scroll.document > scroll.height) problems.push(`${name}: document scroll ${scroll.document} > ${scroll.height}`);
+  const scrolled = await page.evaluate(() =>
+    [document.scrollingElement, ...document.querySelectorAll("body *")]
+      .filter((node) => node.scrollLeft || (node !== document.scrollingElement && node.scrollTop && !node.closest("dialog")))
+      .map((node) => `${node.tagName.toLowerCase()}${node.id ? "#" + node.id : ""}.${node.className} ${node.scrollLeft},${node.scrollTop}`));
+  if (scrolled.length) problems.push(`${name}: scrolled ${scrolled.join("; ")}`);
   const guideClear = await page.evaluate(() => {
     if (document.querySelector("#camera").hidden) return true;
     const guide = document.querySelector("#viewfinder").getBoundingClientRect();
@@ -186,7 +192,9 @@ async function checkLayout(page, kind) {
       const video = bounds("#video");
       const bar = bounds(".camera-bar");
       const control = bounds("#ctrl-history");
-      return video.left === 0 && video.width === width && video.height === height &&
+      const filled = (selector) => !["transparent", "rgba(0, 0, 0, 0)"].includes(getComputedStyle(document.querySelector(selector)).backgroundColor);
+      return video.left <= 1 && video.top <= 1 && video.right >= width - 1 && video.bottom >= height - 1 &&
+        filled("#pill") && filled(".cam-ctrl-circle") && filled(".mode-switch") &&
         bar.width <= 480 && control.height >= 64 && control.bottom <= height;
     }
     const sheet = bounds("#result");
@@ -467,18 +475,34 @@ try {
       await page.locator("#patterns[open]").waitFor();
       if (await page.locator("#pill").textContent() !== "") problems.push(`${prefix || "iphone-"}${scheme}: pill visible over patterns`);
       await shot(page, name("09", "patterns"));
-      await page.locator("#choose-starts").scrollIntoViewIfNeeded();
+      await page.locator("#choose-code").scrollIntoViewIfNeeded();
       await shot(page, name("09", "patterns-choices"));
-      await page.getByRole("button", { name: "Remove Starts with QP" }).click();
+      await page.locator("#choose-code").click();
+      await shot(page, name("09", "code-form"));
+      await page.locator("#btn-pattern-use").click();
+      if (await page.locator("#error-prefix").textContent() !== "Add a start, end, or character rule.") problems.push(`${scheme}: empty Code rule accepted`);
+      await page.locator("#input-suffix").fill("-X");
+      await page.getByRole("switch", { name: "Letters" }).check();
+      await page.getByRole("switch", { name: "Numbers" }).check();
+      await page.locator("#input-length").fill("6");
+      await page.locator("#btn-pattern-use").click();
+      await page.locator("#ctrl-pattern").click();
+      if (await page.getByRole("button", { name: "Use Ends -X, Letters + digits, 6 chars, active" }).count() !== 1) problems.push(`${scheme}: Code form did not save rules`);
+      await page.getByRole("button", { name: "Edit Starts PN, 10 chars" }).click();
+      if (await page.locator("#input-prefix").inputValue() !== "PN" || await page.locator("#input-length").inputValue() !== "10") problems.push(`${scheme}: migrated Code edit not prefilled`);
+      await page.locator("#btn-patterns-cancel").click();
+      if (await page.getByRole("button", { name: "Use Starts PN, 10 chars" }).count() !== 1) problems.push(`${scheme}: old Starts pattern did not migrate`);
+      await page.getByRole("button", { name: "Remove Starts QP" }).click();
       if (await page.evaluate(() => document.activeElement?.textContent?.trim()) !== "Cancel") problems.push(`${prefix || "iphone-"}${scheme}: pattern confirmation focus`);
       await shot(page, name("09", "patterns-remove-confirm"));
       await page.keyboard.press("Escape");
-      if (await page.evaluate(() => document.activeElement?.getAttribute("aria-label")) !== "Remove Starts with QP") {
+      if (await page.evaluate(() => document.activeElement?.getAttribute("aria-label")) !== "Remove Starts QP") {
         problems.push(`${prefix || "iphone-"}${scheme}: Escape did not restore Remove focus`);
       }
-      await page.getByRole("button", { name: "Use Starts with QP" }).click();
+      await page.getByRole("button", { name: "Use Starts QP" }).click();
       await page.locator("#pill", { hasText: "Point at text" }).waitFor({ timeout: 30000 });
       await shot(page, name("10", "scanning"));
+      await checkLayout(page, "scanning");
       if (!prefix) {
         const defaultArea = await page.locator("#ctrl-area").getAttribute("aria-label");
         if (defaultArea !== "Area 1/4, quarter height") problems.push(`${scheme}: Text default area ${defaultArea}`);
@@ -503,7 +527,7 @@ try {
         bottom: document.querySelector("#ctrl-history").getBoundingClientRect().bottom <= innerHeight,
       }));
       if (chrome.summary !== "Looking for codes starting with QP" || chrome.pressed !== "true" || !chrome.areaVisible || !chrome.targets || !chrome.bottom ||
-        chrome.pattern !== "Pattern: Starts with QP. Change pattern") {
+        chrome.pattern !== "Pattern: Starts QP. Change pattern") {
         problems.push(`${prefix || "iphone-"}${scheme} text chrome: ${JSON.stringify(chrome)}`);
       }
       // An empty-matching custom pattern is refused inline.
@@ -540,7 +564,7 @@ try {
       await page.locator("#history[open]").waitFor();
       if (await page.locator("#pill").textContent() !== "") problems.push(`${prefix || "iphone-"}${scheme}: pill visible over history`);
       const meta = await page.locator(".row-meta").first().textContent();
-      if (!meta.startsWith("Starts with QP · ") || await page.locator(".row-tag").first().textContent() !== "Text") {
+      if (!meta.startsWith("Starts QP · ") || await page.locator(".row-tag").first().textContent() !== "Text") {
         problems.push(`${prefix || "iphone-"}${scheme}: history tag or meta ${meta}`);
       }
       await shot(page, name("12", "history"));
@@ -553,6 +577,12 @@ try {
     const { context, page } = await newPage(plainCamera, scheme, { init: [seedPatterns, seedActivePattern], device });
     await startCamera(page);
     await page.locator("#mode-text").click();
+    await checkLayout(page, "scanning");
+    await page.setViewportSize({ width: 390, height: 744 });
+    await page.waitForFunction(() => document.querySelector("#video").getBoundingClientRect().height >= innerHeight - 1);
+    await checkLayout(page, "scanning");
+    await page.setViewportSize({ width: 390, height: 664 });
+    await page.waitForFunction(() => document.querySelector("#video").getBoundingClientRect().height >= innerHeight - 1);
     await page.locator("#ctrl-area").click();
     if (await page.locator("#ctrl-area").getAttribute("aria-label") !== "Area 1/1, full height") {
       problems.push(`${scheme}: short iPhone Text area did not reach 1/1`);

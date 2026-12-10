@@ -195,7 +195,7 @@
               <ul id="recent-list" class="recent-list"></ul>
             </section>
             <div class="pattern-group">
-              <button id="choose-starts" class="btn btn-secondary choice" type="button"></button>
+              <button id="choose-code" class="btn btn-secondary choice" type="button"><span><span id="choose-code-label"></span><span id="choose-code-hint" class="small muted"></span></span></button>
               <button id="choose-digits" class="btn btn-secondary choice" type="button"></button>
               <details id="advanced" class="advanced">
                 <summary id="advanced-summary"></summary>
@@ -203,13 +203,19 @@
               </details>
             </div>
           </div>
-          <form id="pattern-form" class="pattern-form" novalidate hidden>
+          <form id="pattern-form" class="pattern-form" hidden novalidate>
             <h3 id="form-title" class="group-title"></h3>
-            <div id="field-letters" class="field">
-              <label for="input-letters"></label>
-              <input id="input-letters" type="text" maxlength="63" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="help-letters error-letters" />
-              <p id="help-letters" class="small muted"></p>
-              <p id="error-letters" class="field-error small" hidden></p>
+            <div id="field-prefix" class="field">
+              <label for="input-prefix"></label>
+              <input id="input-prefix" type="text" maxlength="16" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="help-prefix error-prefix" />
+              <p id="help-prefix" class="small muted"></p>
+              <p id="error-prefix" class="field-error small" hidden></p>
+            </div>
+            <div id="field-suffix" class="field">
+              <label for="input-suffix"></label>
+              <input id="input-suffix" type="text" maxlength="16" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="help-suffix error-suffix" />
+              <p id="help-suffix" class="small muted"></p>
+              <p id="error-suffix" class="field-error small" hidden></p>
             </div>
             <div id="field-length" class="field">
               <label for="input-length"></label>
@@ -217,6 +223,12 @@
               <p id="help-length" class="small muted"></p>
               <p id="error-length" class="field-error small" hidden></p>
             </div>
+            <fieldset id="field-chars" class="field chars-field" aria-describedby="help-chars">
+              <legend id="chars-legend"></legend>
+              <label><input id="chars-letters" type="checkbox" role="switch" /><span id="chars-letters-label"></span></label>
+              <label><input id="chars-numbers" type="checkbox" role="switch" /><span id="chars-numbers-label"></span></label>
+              <p id="help-chars" class="small muted"></p>
+            </fieldset>
             <div id="field-digits" class="field">
               <label for="input-digits"></label>
               <input id="input-digits" type="text" inputmode="numeric" maxlength="3" autocomplete="off" aria-describedby="error-digits" />

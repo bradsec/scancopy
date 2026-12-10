@@ -30,29 +30,103 @@ test("confidence gate checks every covered word and symbol", () => {
   assert.equal(confidentWords([{ ...words[0], symbols: undefined }, words[1]]), true);
   assert.equal(confidentWords([{ ...words[0], confidence: MIN_WORD_CONFIDENCE - 1, symbols: undefined }, words[1]]), false);
   assert.deepEqual(findMatches({ kind: "custom", source: "QP12 38" }, [{ words: [{ ...words[0], symbols: [MIN_SYMBOL_CONFIDENCE - 1] }, words[1]] }]), []);
-  assert.deepEqual(findMatches({ kind: "starts", letters: "QP" }, [{ words: [{ ...words[0], symbols: [MIN_SYMBOL_CONFIDENCE - 1] }] }]), []);
-  assert.deepEqual(findMatches({ kind: "starts", letters: "QP" }, [{ text: "QP1238", words: [words[0], { ...words[1], symbols: [MIN_SYMBOL_CONFIDENCE - 1] }] }]), []);
+  assert.deepEqual(findMatches({ kind: "code", prefix: "QP", chars: "any" }, [{ words: [{ ...words[0], symbols: [MIN_SYMBOL_CONFIDENCE - 1] }] }]), []);
+  assert.deepEqual(findMatches({ kind: "code", prefix: "QP", chars: "any" }, [{ text: "QP1238", words: [words[0], { ...words[1], symbols: [MIN_SYMBOL_CONFIDENCE - 1] }] }]), []);
 });
 
-test("starts-with: builds and labels an alphanumeric prefix in its original case", () => {
-  const result = buildPattern({ kind: "starts", letters: " Qp1 ", length: "" });
-  assert.deepEqual(result, { ok: true, pattern: { kind: "starts", letters: "Qp1" } });
-  assert.ok(result.ok && result.pattern.kind === "starts");
-  assert.equal(patternLabel(result.pattern), "Starts with Qp1");
-  assert.equal(patternLabel({ ...result.pattern, length: 11 }), "Starts with Qp1 (11 characters)");
+test("code validates optional rules and bounded literal ends", () => {
+  const code = (prefix = "", suffix = "", length = "", chars = "any" as const) =>
+    buildPattern({ kind: "code", prefix, suffix, length, chars });
+  assert.deepEqual(code("", "", "10"), { ok: false, error: "rule" });
+  assert.deepEqual(code(), { ok: false, error: "rule" });
+  assert.deepEqual(code("Q!"), { ok: false, error: "prefix" });
+  assert.deepEqual(code("", "x!"), { ok: false, error: "suffix" });
+  assert.deepEqual(code("A."), { ok: false, error: "prefix" });
+  assert.deepEqual(code("", "A."), { ok: false, error: "suffix" });
+  assert.deepEqual(code("A-_/", "", ""), { ok: true, pattern: { kind: "code", prefix: "A-_/", chars: "any" } });
+  assert.deepEqual(code("Q".repeat(17)), { ok: false, error: "prefix" });
+  assert.deepEqual(code("", "X".repeat(17)), { ok: false, error: "suffix" });
+  assert.deepEqual(code("QP", "-X", "3"), { ok: false, error: "length" });
+  assert.deepEqual(code("AB", "BC", "4"), { ok: false, error: "length" });
+  assert.deepEqual(code("", "BC", "2"), { ok: false, error: "length" });
+  assert.deepEqual(code("QP", "9", "4"), { ok: true, pattern: { kind: "code", prefix: "QP", suffix: "9", length: 4, chars: "any" } });
+  assert.deepEqual(code("", "-X"), { ok: true, pattern: { kind: "code", suffix: "-X", chars: "any" } });
+  assert.deepEqual(code("", "", "10", "alnum"), { ok: true, pattern: { kind: "code", length: 10, chars: "alnum" } });
+  assert.deepEqual(code("", "", "10", "alpha"), { ok: true, pattern: { kind: "code", length: 10, chars: "alpha" } });
 });
 
-test("starts-with: rejects invalid prefixes and lengths", () => {
-  assert.deepEqual(buildPattern({ kind: "starts", letters: "Q-1", length: "" }), { ok: false, error: "letters" });
-  assert.deepEqual(buildPattern({ kind: "starts", letters: "", length: "" }), { ok: false, error: "letters" });
-  assert.deepEqual(buildPattern({ kind: "starts", letters: "Q".repeat(64), length: "" }), { ok: false, error: "letters" });
-  assert.deepEqual(buildPattern({ kind: "starts", letters: "QP", length: "65" }), { ok: false, error: "range" });
-  assert.deepEqual(buildPattern({ kind: "starts", letters: "QP", length: "4.5" }), { ok: false, error: "range" });
-  assert.deepEqual(buildPattern({ kind: "starts", letters: "QP", length: "2" }), { ok: false, error: "length" });
-  assert.deepEqual(buildPattern({ kind: "starts", letters: "QP", length: "11" }), {
-    ok: true,
-    pattern: { kind: "starts", letters: "QP", length: 11 },
-  });
+test("code character rules check only the middle", () => {
+  const values = (pattern: Pattern, text: string) => findMatches(pattern, [line([text, 0])]).map((match) => match.value);
+  assert.deepEqual(values({ kind: "code", prefix: "SN", chars: "digits" }, "SN12345"), ["SN12345"]);
+  assert.deepEqual(values({ kind: "code", prefix: "INV2024", chars: "alpha" }, "INV2024ABC"), ["INV2024ABC"]);
+  assert.deepEqual(values({ kind: "code", prefix: "AB", suffix: "12", chars: "alnum" }, "ABA1-212"), ["ABA1-212"]);
+  assert.deepEqual(values({ kind: "code", prefix: "SN", chars: "digits" }, "SN12A"), []);
+});
+
+test("code requires a non-empty middle after literal ends", () => {
+  const values = (pattern: Pattern, text: string) => findMatches(pattern, [line([text, 0])]).map((match) => match.value);
+  assert.deepEqual(values({ kind: "code", prefix: "AB", suffix: "BC", chars: "any" }, "ABC"), []);
+  assert.deepEqual(values({ kind: "code", prefix: "AB", suffix: "BC", chars: "any" }, "ABXBC"), ["ABXBC"]);
+  assert.deepEqual(values({ kind: "code", suffix: "S", chars: "any" }, "S"), []);
+});
+
+test("code preserves letters in alpha and alnum middles", () => {
+  const values = (pattern: Pattern, text: string) => findMatches(pattern, [line([text, 0])]).map((match) => match.value);
+  assert.deepEqual(values({ kind: "code", chars: "alnum" }, "X-12B"), ["X-12B"]);
+  assert.deepEqual(values({ kind: "code", prefix: "A-", chars: "alnum" }, "A-X12B"), ["A-X12B"]);
+  assert.deepEqual(values({ kind: "code", prefix: "INV2024", chars: "alpha" }, "INV2024BI"), ["INV2024BI"]);
+});
+
+test("code matches ends, combined rules, character rules and literal case", () => {
+  const values = (pattern: Pattern, ...texts: string[]) => findMatches(pattern, [line(...texts.map((text, i) => [text, i * 200] as [string, number]))]).map((m) => m.value);
+  assert.deepEqual(values({ kind: "code", prefix: "QP", chars: "any" }, "QP123", "qp123"), ["QP123"]);
+  assert.deepEqual(values({ kind: "code", suffix: "-X", chars: "any" }, "ABC-X.", "ABC-x"), ["ABC-X"]);
+  assert.deepEqual(values({ kind: "code", prefix: "QP", suffix: "9", chars: "any" }, "QP129", "QP128"), ["QP129"]);
+  assert.deepEqual(values({ kind: "code", length: 10, chars: "alnum" }, "AB12CD34EF", "ABCDEFGHIJ", "1234567890"), ["AB12CD34EF"]);
+  assert.deepEqual(values({ kind: "code", length: 10, chars: "alpha" }, "ABCDEFGHIJ", "AB12", "AB-CD.EFGH"), ["ABCDEFGHIJ", "AB-CD.EFGH"]);
+  assert.deepEqual(values({ kind: "code", chars: "alnum" }, "AB-12_CD", "AB(12)"), ["AB-12_CD"]);
+  assert.deepEqual(values({ kind: "code", suffix: "99", chars: "digits" }, "12-99", "AB99", "12-98"), ["12-99"]);
+  assert.deepEqual(values({ kind: "code", suffix: "99", chars: "digits" }, "12O99"), ["12099"]);
+  assert.deepEqual(values({ kind: "code", suffix: "OB", chars: "any" }, "12OB", "12O8"), ["12OB"]);
+  assert.deepEqual(values({ kind: "code", prefix: "QP", suffix: "OB", chars: "any" }, "QP05BOB"), ["QP058OB"]);
+});
+
+test("code labels and targets compose every rule class", () => {
+  const cases: [Pattern, string, string][] = [
+    [{ kind: "code", prefix: "QP", chars: "any" }, "Starts QP", "codes starting with QP"],
+    [{ kind: "code", suffix: "-X", chars: "any" }, "Ends -X", "codes ending with -X"],
+    [{ kind: "code", length: 10, chars: "alnum" }, "Letters + digits, 10 chars", "10-character codes with letters and digits"],
+    [{ kind: "code", chars: "alpha" }, "Letters", "letter codes"],
+    [{ kind: "code", length: 10, chars: "alpha" }, "Letters, 10 chars", "10-character letter codes"],
+    [{ kind: "code", prefix: "QP", length: 12, chars: "any" }, "Starts QP, 12 chars", "12-character codes starting with QP"],
+    [{ kind: "code", prefix: "QP", suffix: "9", chars: "any" }, "Starts QP, Ends 9", "codes starting with QP and ending with 9"],
+    [{ kind: "code", suffix: "99", chars: "digits" }, "Ends 99, digits", "digit codes ending with 99"],
+    [{ kind: "code", prefix: "QP", suffix: "9", length: 12, chars: "alnum" }, "Starts QP, Ends 9, Letters + digits, 12 chars", "12-character codes with letters and digits starting with QP and ending with 9"],
+  ];
+  for (const [pattern, label, target] of cases) {
+    assert.equal(patternLabel(pattern), label);
+    assert.equal(patternTarget(pattern), target);
+  }
+});
+
+test("stored starts migrate to code and dedupe alongside new code", () => {
+  const old = { kind: "starts", letters: "QP", length: 11 };
+  const code = { kind: "code", prefix: "QP", length: 11, chars: "any" };
+  assert.deepEqual(parsePattern(old), code);
+  assert.deepEqual(parseStore(JSON.stringify({ recent: [old, code], last: old })), { recent: [code], last: code });
+  const longOld = { kind: "starts", letters: "Q".repeat(20), length: 21 };
+  assert.equal(parsePattern(longOld), null);
+  assert.equal(parsePattern({ kind: "code", prefix: longOld.letters, length: 21, chars: "any" }), null);
+  assert.deepEqual(parseStore(JSON.stringify({ recent: [longOld, old], last: longOld })), { recent: [code], last: null });
+  assert.equal(parsePattern({ ...code, chars: "bad" }), null);
+  assert.deepEqual(parsePattern({ kind: "code", chars: "alpha" }), { kind: "code", chars: "alpha" });
+});
+
+test("code keeps trimmed literal start and validates length", () => {
+  assert.deepEqual(buildPattern({ kind: "code", prefix: " Qp1 ", suffix: "", length: "", chars: "any" }), { ok: true, pattern: { kind: "code", prefix: "Qp1", chars: "any" } });
+  assert.deepEqual(buildPattern({ kind: "code", prefix: "QP", suffix: "", length: "65", chars: "any" }), { ok: false, error: "range" });
+  assert.deepEqual(buildPattern({ kind: "code", prefix: "QP", suffix: "", length: "4.5", chars: "any" }), { ok: false, error: "range" });
+  assert.deepEqual(buildPattern({ kind: "code", prefix: "QP", suffix: "", length: "2", chars: "any" }), { ok: false, error: "length" });
 });
 
 test("digits: accepts 1 to 64, rejects others", () => {
@@ -87,18 +161,18 @@ test("normalizeDigits maps O, I, l, S, B only in digit-like runs", () => {
 
 test("starts-with trims sentence punctuation and normalizes the digit part", () => {
   const lines = [line(["Report", 0], ["QP12345678S,", 100], ["ref", 300], ["55", 400])];
-  const matches = findMatches({ kind: "starts", letters: "QP" }, lines);
+  const matches = findMatches({ kind: "code", prefix: "QP", chars: "any" }, lines);
   assert.deepEqual(matches.map((m) => m.value), ["QP123456785"]);
   assert.deepEqual(matches[0].bbox, lines[0].words[1].bbox);
 });
 
 test("starts-with matches words with the exact-case prefix and a suffix", () => {
   const lines = [line(["thisexample", 0], ["Thisexample", 150], ["This", 300])];
-  assert.deepEqual(findMatches({ kind: "starts", letters: "This" }, lines).map((m) => m.value), ["Thisexample"]);
+  assert.deepEqual(findMatches({ kind: "code", prefix: "This", chars: "any" }, lines).map((m) => m.value), ["Thisexample"]);
 });
 
 test("starts-with keeps internal punctuation and trims sentence wrappers", () => {
-  const pattern = { kind: "starts", letters: "EXAMPLE" } as const;
+  const pattern = { kind: "code", prefix: "EXAMPLE", chars: "any" } as const;
   for (const [input, expected] of [
     ["EXAMPLE1234.567", "EXAMPLE1234.567"],
     ["EXAMPLE-1234-5678-0", "EXAMPLE-1234-5678-0"],
@@ -117,13 +191,13 @@ test("starts-with keeps internal punctuation and trims sentence wrappers", () =>
 
 test("starts-with counts separators toward total length", () => {
   const lines = [line(["EXAMPLE/12/AB.", 0], ["EXAMPLE12AB", 200])];
-  const matches = findMatches({ kind: "starts", letters: "EXAMPLE", length: 13 }, lines);
+  const matches = findMatches({ kind: "code", prefix: "EXAMPLE", length: 13, chars: "any" }, lines);
   assert.deepEqual(matches.map((m) => m.value), ["EXAMPLE/12/AB"]);
 });
 
 test("starts-with normalizes each eligible run and preserves separators", () => {
   const lines = [line(["EXAMPLE-O5B", 0], ["EXAMPLE/O5B-SB_12A(I2)", 200])];
-  const matches = findMatches({ kind: "starts", letters: "EXAMPLE" }, lines);
+  const matches = findMatches({ kind: "code", prefix: "EXAMPLE", chars: "any" }, lines);
   assert.deepEqual(matches.map((m) => m.value), ["EXAMPLE-058", "EXAMPLE/058-SB_12A(12)"]);
 });
 
@@ -132,7 +206,7 @@ test("starts-with uses line whitespace and unions split word boxes for nearest s
     ...line(["EXAMPLE", 0], ["-12", 70], ["/AB", 100], ["EXAMPLE99", 150]),
     text: "EXAMPLE-12/AB EXAMPLE99\n",
   }];
-  const matches = findMatches({ kind: "starts", letters: "EXAMPLE" }, lines);
+  const matches = findMatches({ kind: "code", prefix: "EXAMPLE", chars: "any" }, lines);
   assert.deepEqual(matches, [
     { value: "EXAMPLE-12/AB", bbox: box(0, 0, 130, 20) },
     { value: "EXAMPLE99", bbox: box(150, 0, 240, 20) },
@@ -142,18 +216,18 @@ test("starts-with uses line whitespace and unions split word boxes for nearest s
 
 test("starts-with respects the whole word's length", () => {
   const lines = [line(["QP123", 0], ["QP123456789", 100], ["QP1234567890", 250])];
-  assert.deepEqual(findMatches({ kind: "starts", letters: "QP", length: 11 }, lines).map((m) => m.value), ["QP123456789"]);
+  assert.deepEqual(findMatches({ kind: "code", prefix: "QP", length: 11, chars: "any" }, lines).map((m) => m.value), ["QP123456789"]);
 });
 
 test("starts-with normalizes suffixes with digits and only digit lookalikes", () => {
-  const matches = findMatches({ kind: "starts", letters: "QP" }, [
+  const matches = findMatches({ kind: "code", prefix: "QP", chars: "any" }, [
     line(["QP05B", 0], ["QPOSB", 100], ["QP12A", 200]),
   ]);
   assert.deepEqual(matches.map((match) => match.value), ["QP058", "QPOSB", "QP12A"]);
 });
 
 test("starts-with preserves digit lookalikes in an alphanumeric prefix", () => {
-  const matches = findMatches({ kind: "starts", letters: "O2" }, [line(["O205B", 0], ["O2B", 100])]);
+  const matches = findMatches({ kind: "code", prefix: "O2", chars: "any" }, [line(["O205B", 0], ["O2B", 100])]);
   assert.deepEqual(matches.map((match) => match.value), ["O2058", "O2B"]);
 });
 
@@ -192,11 +266,11 @@ test("pickNearest picks the match closest to the centre", () => {
 });
 
 test("parsePattern validates stored data", () => {
-  assert.deepEqual(parsePattern({ kind: "starts", letters: "QP" }), { kind: "starts", letters: "QP" });
-  assert.deepEqual(parsePattern({ kind: "starts", letters: "QP", length: 11 }), { kind: "starts", letters: "QP", length: 11 });
-  assert.deepEqual(parsePattern({ kind: "starts", letters: "Qp1" }), { kind: "starts", letters: "Qp1" });
+  assert.deepEqual(parsePattern({ kind: "code", prefix: "QP", chars: "any" }), { kind: "code", prefix: "QP", chars: "any" });
+  assert.deepEqual(parsePattern({ kind: "code", prefix: "QP", length: 11, chars: "any" }), { kind: "code", prefix: "QP", length: 11, chars: "any" });
+  assert.deepEqual(parsePattern({ kind: "starts", letters: "Qp1" }), { kind: "code", prefix: "Qp1", chars: "any" });
   assert.equal(parsePattern({ kind: "starts", letters: "Q-1" }), null);
-  assert.equal(parsePattern({ kind: "starts", letters: "QP", length: 2 }), null);
+  assert.equal(parsePattern({ kind: "code", prefix: "QP", length: 2, chars: "any" }), null);
   assert.equal(parsePattern({ kind: "digits", count: 99 }), null);
   assert.equal(parsePattern({ kind: "custom", source: ".*" }), null);
   assert.equal(parsePattern({ kind: "other" }), null);
@@ -222,12 +296,12 @@ test("pushRecent puts newest first, dedupes, caps at 8", () => {
   assert.deepEqual(recent[0], { kind: "digits", count: 10 });
   recent = pushRecent(recent, { kind: "digits", count: 5 });
   assert.deepEqual(recent.map((p) => (p.kind === "digits" ? p.count : 0)), [5, 10, 9, 8, 7, 6, 4, 3]);
-  assert.notEqual(patternKey({ kind: "starts", letters: "QP" }), patternKey({ kind: "starts", letters: "QP", length: 11 }));
+  assert.notEqual(patternKey({ kind: "code", prefix: "QP", chars: "any" }), patternKey({ kind: "code", prefix: "QP", length: 11, chars: "any" }));
 });
 
 test("patternTarget phrases each pattern to follow 'Looking for'", () => {
-  assert.equal(patternTarget({ kind: "starts", letters: "QP" }), "codes starting with QP");
-  assert.equal(patternTarget({ kind: "starts", letters: "QP", length: 12 }), "12-character codes starting with QP");
+  assert.equal(patternTarget({ kind: "code", prefix: "QP", chars: "any" }), "codes starting with QP");
+  assert.equal(patternTarget({ kind: "code", prefix: "QP", length: 12, chars: "any" }), "12-character codes starting with QP");
   assert.equal(patternTarget({ kind: "digits", count: 9 }), "9-digit numbers");
   assert.equal(patternTarget({ kind: "custom", source: "INV-[0-9]{6}" }), "text matching INV-[0-9]{6}");
 });

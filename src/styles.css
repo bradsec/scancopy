@@ -321,6 +321,9 @@ html:not(.keyboard-input) :focus-visible {
 .camera {
   position: absolute;
   inset: 0;
+  /* The video is sized past the edges to cover. clip, unlike hidden, also
+     blocks focus-driven scrolling that would shift the whole camera view. */
+  overflow: clip;
   background: #000;
   color: #fff;
 }
@@ -335,6 +338,15 @@ html:not(.keyboard-input) :focus-visible {
 
 .feed {
   object-fit: cover;
+}
+
+#video {
+  left: 50%;
+  top: 50%;
+  width: var(--video-width, 100%);
+  height: var(--video-height, 100%);
+  transform: translate(-50%, -50%);
+  object-fit: fill;
 }
 
 .viewfinder {
@@ -1076,6 +1088,9 @@ dialog.closing::backdrop {
   flex-direction: column;
   gap: var(--space-5);
 }
+.pattern-form {
+  gap: var(--space-3);
+}
 .pattern-group {
   display: flex;
   flex-direction: column;
@@ -1180,6 +1195,10 @@ dialog.closing::backdrop {
 .choice:active {
   background: var(--accent-tint);
 }
+#choose-code > span > span {
+  display: block;
+  text-align: left;
+}
 .advanced > summary {
   display: flex;
   align-items: center;
@@ -1230,7 +1249,7 @@ dialog.closing::backdrop {
   line-height: 1.25rem;
   font-weight: 600;
 }
-.field input {
+.field input:not([type="checkbox"]) {
   width: 100%;
   min-height: 48px;
   padding: var(--space-2) var(--space-3);
@@ -1248,10 +1267,69 @@ dialog.closing::backdrop {
 .field input[aria-invalid="true"] {
   border-color: var(--error);
 }
+.chars-field {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.chars-field legend {
+  padding: 0 0 var(--space-2);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.chars-field label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 48px;
+}
+.chars-field input {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 48px;
+  height: 28px;
+  margin: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: var(--border-control);
+  cursor: pointer;
+}
+.chars-field input::before {
+  content: "";
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 20px;
+  height: 20px;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+.chars-field input:checked {
+  background: var(--accent);
+}
+.chars-field input:checked::before {
+  transform: translateX(20px);
+}
+.keyboard-input .chars-field input:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 3px;
+}
 .field-error {
   color: var(--error);
 }
 @media (forced-colors: active) {
+  .chars-field input {
+    border-color: ButtonText;
+  }
+  .chars-field input:checked {
+    border-color: Highlight;
+  }
+  .chars-field input::before {
+    border-color: ButtonText;
+  }
   .mode-btn,
   .pattern-ctrl,
   .field input {
@@ -1263,7 +1341,8 @@ dialog.closing::backdrop {
 }
 @media (prefers-reduced-motion: reduce) {
   .mode-btn,
-  .advanced > summary::before {
+  .advanced > summary::before,
+  .chars-field input::before {
     transition: none;
   }
 }
