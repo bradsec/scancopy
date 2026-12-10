@@ -41,6 +41,10 @@ const textVideoFile = join(tmpdir(), "scancopy-text-line.y4m");
 if (!existsSync(textVideoFile)) {
   execFileSync("python3", [join(root, "scripts/make-text-video.py"), textVideoFile]);
 }
+const readVideoFile = join(tmpdir(), "scancopy-read-page.y4m");
+const blankVideoFile = join(tmpdir(), "scancopy-read-blank.y4m");
+execFileSync("python3", [join(root, "scripts/make-read-video.py"), readVideoFile]);
+execFileSync("python3", [join(root, "scripts/make-read-video.py"), blankVideoFile, "--blank"]);
 
 // Two codes in one frame, stacked so both stay on screen in portrait: an
 // EAN-13 above the centre and a QR code below it (code chooser), and a QR
@@ -241,7 +245,11 @@ let barcodeCamera;
 let textCamera;
 let pairCamera;
 let eggCamera;
+let readCamera;
+let blankCamera;
 try {
+  readCamera = await chromium.launch({ executablePath, args: [...baseArgs, `--use-file-for-fake-video-capture=${readVideoFile}`] });
+  blankCamera = await chromium.launch({ executablePath, args: [...baseArgs, `--use-file-for-fake-video-capture=${blankVideoFile}`] });
   pairCamera = await chromium.launch({
     executablePath,
     args: [...baseArgs, `--use-file-for-fake-video-capture=${pairVideoFile}`],
@@ -261,6 +269,43 @@ try {
   });
 
   for (const scheme of ["light", "dark"]) {
+    {
+      const { context, page } = await newPage(readCamera, scheme, { device: iphone });
+      await startCamera(page);
+      await page.locator("#mode-read").click();
+      if (await page.locator("#ctrl-area").isVisible() || await page.locator("#ctrl-type").isVisible()) problems.push(`${scheme}: Read shows Area or Type`);
+      if (await page.evaluate(() => localStorage.getItem("scan-mode-v1")) !== "read") problems.push(`${scheme}: Read mode not persisted`);
+      await shot(page, `13-read-camera-${scheme}.png`);
+      await page.waitForTimeout(2000);
+      if (await page.locator("#read-result[open], #read-processing[open]").count()) problems.push(`${scheme}: Read captured without shutter`);
+      await page.locator("#read-shutter").click();
+      await page.locator("#read-result[open]").waitFor({ timeout: 30000 });
+      await shot(page, `14-read-result-${scheme}.png`);
+      const readText = await page.locator("#read-result-text").textContent();
+      if (!readText.includes("Read every word") || !readText.includes("Open the pack")) problems.push(`${scheme}: Read text ${JSON.stringify(readText)}`);
+      await page.locator("#read-done").click();
+      await page.locator("#mode-barcode").click();
+      if (!await page.locator("#ctrl-type").isVisible()) problems.push(`${scheme}: Barcode Type missing after Read`);
+      await page.locator("#mode-text").click();
+      if (!await page.locator("#ctrl-pattern").isVisible()) problems.push(`${scheme}: Text Pattern missing after Read`);
+      await closeContext(context);
+    }
+    {
+      const { context, page } = await newPage(blankCamera, scheme, { device: iphone });
+      await startCamera(page);
+      await page.locator("#mode-read").click();
+      await page.locator("#read-shutter").click();
+      await page.locator("#read-processing[open]").waitFor();
+      await page.locator("#read-cancel").click();
+      if (await page.locator("#read-result[open], #read-failure[open]").count()) problems.push(`${scheme}: canceled Read opened a sheet`);
+      await page.locator("#read-shutter").click();
+      await page.locator("#read-failure[open]").waitFor({ timeout: 30000 });
+      await shot(page, `15-read-failure-${scheme}.png`);
+      if (!await page.locator("#read-failure-reason").textContent()) problems.push(`${scheme}: Read failure has no reason`);
+      await page.locator("#read-retake").click();
+      if (!await page.locator("#read-shutter").isVisible()) problems.push(`${scheme}: Retake did not return to camera`);
+      await closeContext(context);
+    }
     // 01 Start screen, with history so the History link shows.
     {
       const { context, page } = await newPage(plainCamera, scheme, { init: [seedHistory] });
@@ -886,6 +931,8 @@ try {
     await closeContext(context);
   }
 } finally {
+  await readCamera?.close();
+  await blankCamera?.close();
   await textCamera?.close();
   await pairCamera?.close();
   await eggCamera?.close();
@@ -897,4 +944,6 @@ try {
 if (problems.length) {
   console.error("Problems:\n" + problems.join("\n"));
   process.exitCode = 1;
+} else {
+  console.log("Screens: passed, including Read capture, cancel, blank failure, and Barcode/Text checks");
 }

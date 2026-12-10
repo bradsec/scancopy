@@ -1,6 +1,6 @@
 import type { Worker as TesseractWorker } from "tesseract.js";
 import type { OcrLine } from "./patterns.ts";
-import type { Bbox, OcrBlock } from "./read-structure.ts";
+import type { OcrBlock } from "./read-structure.ts";
 
 // The loader reports progress per stage, in this order, each from 0 to 1.
 // The overall fraction counts finished stages plus the current stage's own
@@ -128,19 +128,17 @@ export class TextReader {
     return lines;
   }
 
-  async readPage(image: HTMLCanvasElement, mode: "page" | "table", rectangle?: Bbox): Promise<readonly OcrBlock[]> {
-    if (rectangle && (!Number.isFinite(rectangle.x0) || !Number.isFinite(rectangle.y0) || rectangle.x1 <= rectangle.x0 || rectangle.y1 <= rectangle.y0)) throw new Error("Invalid OCR rectangle");
-    const data = await this.#recognize(image, mode === "page" ? "3" : "4", rectangle);
+  async readPage(image: HTMLCanvasElement): Promise<readonly OcrBlock[]> {
+    const data = await this.#recognize(image, "3");
     return (data.blocks ?? []) as OcrBlock[];
   }
 
-  #recognize(image: HTMLCanvasElement, psm: string, rectangle?: Bbox): Promise<Awaited<ReturnType<TesseractWorker["recognize"]>>["data"]> {
+  #recognize(image: HTMLCanvasElement, psm: string): Promise<Awaited<ReturnType<TesseractWorker["recognize"]>>["data"]> {
     const worker = this.#worker;
     if (!worker) return Promise.reject(new Error("Text reader not loaded"));
     const run = this.#pending.then(async () => {
-      await worker.setParameters({ tessedit_pageseg_mode: psm as never, preserve_interword_spaces: psm === "4" ? "1" : "0" });
-      const options = rectangle ? { rectangle: { left: rectangle.x0, top: rectangle.y0, width: rectangle.x1 - rectangle.x0, height: rectangle.y1 - rectangle.y0 } } : {};
-      return (await worker.recognize(image, options, { text: false, blocks: true })).data;
+      await worker.setParameters({ tessedit_pageseg_mode: psm as never, preserve_interword_spaces: "0" });
+      return (await worker.recognize(image, {}, { text: false, blocks: true })).data;
     });
     this.#pending = run.then(() => undefined, () => undefined);
     return run;

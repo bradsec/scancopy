@@ -6,14 +6,14 @@ Live at https://bradsec.github.io/scancopy/. Built with Vite and vanilla TypeScr
 
 ## Using the app
 
-Tap Start camera, point at a code, and the app copies the value to the clipboard. A short beep (and a vibration where supported) confirms the scan. The result sheet shows the value with Copy and Scan again. If the browser blocks the automatic copy, the sheet says so and Copy still works.
+Tap Start camera. Barcode and Text modes copy a recognized value to the clipboard. A short beep (and a vibration where supported) confirms the scan. The result sheet shows the value with Copy and Scan again. If the browser blocks the automatic copy, the sheet says so and Copy still works. Read mode uses a manual photo shutter.
 
 ### Camera controls
 
-- **Barcode / Text**: switch between the two scanning modes.
+- **Barcode / Text / Read**: switch between scanning a code, matching a text pattern, and reading a photographed page. The last mode is remembered.
 - **Light**: turns the torch on or off, when the camera supports it.
 - **History**: the last 50 scans on this device. Tap a row to copy it again, or use Clear all.
-- **Area**: cycles the scan guide height through 1/1, 2/3, 1/2, and 1/4 of its width. Each mode remembers its own size. Use a small area to pick one code out of a tightly packed list.
+- **Area** (Barcode and Text): cycles the scan guide height through 1/1, 2/3, 1/2, and 1/4 of its width. Each mode remembers its own size. Use a small area to pick one code out of a tightly packed list.
 - **Type** (Barcode mode): cycles All, Barcode, and QR. Barcode reads linear barcodes only, QR reads QR codes only, and All reads every format. The choice is remembered, and the status pill names an active lock.
 - **Pattern** (Text mode): choose what text to look for.
 - **Pinch**: zoom the camera. Uses the camera's own zoom when the browser offers it, otherwise a digital zoom up to 4x. The level shows briefly at the bottom of the scan guide. The page itself does not zoom.
@@ -28,6 +28,10 @@ Reads EAN-13, EAN-8, UPC-A, UPC-E, Code 128, Code 39, Code 93, ITF, Codabar, QR,
 ### Text mode
 
 Reads printed text inside the guide (1/4 height by default) and copies the value that matches your pattern. A match must be read with good confidence on three reads in a row. The text recognizer (about 7 MB) downloads the first time you use Text mode, from this site only.
+
+### Read mode
+
+Frame printed text in the guide and tap Take photo. Read shows processing progress and the recognized text. Cancel returns to the camera. If no text is found, take another photo. If recognition fails, Try again uses the captured photo. Done returns to the camera. Read does not save or copy the text yet.
 
 Pattern types:
 

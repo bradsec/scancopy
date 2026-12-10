@@ -7,21 +7,15 @@ const document = (): ReadDocument => ({ parts: [{ number: 1, blocks: [
   { kind: "heading", text: "Directions", words: [] },
   { kind: "paragraph", text: "Keep cool.", words: [] },
   { kind: "steps", text: "", checkOrder: false, steps: [{ number: 2, text: "Shake well", words: [] }] },
-  { kind: "nutrition", text: "", perServe: "Per serve", per100: "Per 100 g", servingSize: { state: "not-read", text: "", words: [] }, servingsPerPackage: { state: "not-read", text: "", words: [] }, rows: [{ label: "Energy", perServe: { state: "confirmed", text: "480 kJ", words: [] }, per100: { state: "unclear", text: "1600 kJ", words: [] } }] },
-] }], unclearWords: 0, unclearCells: 1, tableLayoutFailed: false });
+] }], unclearWords: 0, unclearCells: 0, tableLayoutFailed: false });
 
 function storage(fail = false): Storage {
   const data = new Map<string, string>();
   return { getItem: (key) => data.get(key) ?? null, setItem: (key, value) => { if (fail && key === "read-history-v1") throw Error("quota"); data.set(key, value); }, removeItem: (key) => { if (fail && key === "read-history-v1") throw Error("quota"); data.delete(key); }, clear: () => data.clear(), key: (index) => [...data.keys()][index] ?? null, get length() { return data.size; } };
 }
 
-test("plain text preserves steps and uncertain table cells", () => {
-  assert.equal(readText(document()), "Directions\nKeep cool.\n2. Shake well\nEnergy: 480 kJ per serve, 1600 kJ (unclear) per 100 g");
-  const liquid = document();
-  const table = liquid.parts[0].blocks[3];
-  if (table.kind !== "nutrition") throw Error("fixture");
-  table.per100 = "Per 100 mL";
-  assert.match(readText(liquid), /1600 kJ \(unclear\) per 100 mL/u);
+test("plain text preserves steps", () => {
+  assert.equal(readText(document()), "Directions\nKeep cool.\n2. Shake well");
 });
 
 test("saved reads are opt-in and reload without image or boxes", () => {
@@ -75,7 +69,7 @@ test("unclear paragraph words survive save and reload without source boxes", () 
   value.parts[0].blocks[1] = { kind: "paragraph", text: "Keep cool.", words: [{ text: "Keep", confidence: 40, bbox: { x0: 1, y0: 1, x1: 4, y1: 4 }, unclear: true }] };
   assert.equal(new ReadHistory().save(value).ok, true);
   const restored = new ReadHistory().entries[0].document;
-  assert.equal(readText(restored), "Directions\nKeep (unclear) cool.\n2. Shake well\nEnergy: 480 kJ per serve, 1600 kJ (unclear) per 100 g");
+  assert.equal(readText(restored), "Directions\nKeep (unclear) cool.\n2. Shake well");
   assert.doesNotMatch(localStorage.getItem("read-history-v1")!, /bbox/u);
 });
 

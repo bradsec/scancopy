@@ -139,3 +139,61 @@ Building: saved Read text, two-pass page OCR, high-resolution still capture and 
 
 - Real iPhone and Android `ImageCapture` resolution, latency, zoom and preview-to-still geometry.
 - Browser UI flow, photo decode fallback without `createImageBitmap`, and real localStorage quota behaviour. These require T7 integration and device checks.
+
+# T7: Read camera, processing and failure shell
+
+## Spec read and assumptions
+
+Building: manual Read photo capture for people reading printed text; done means a photographed page reaches text, cancellation returns to camera, and failures offer recovery.
+
+- Assumption: T7 shows one plain-text result and Done. T8 replaces this with the full reader.
+- Assumption: a blank OCR result needs Retake; a recognition error can retry the retained crop.
+- Git remains with the lead. No branch, commit, stash, reset or push was used. The lead's modified plan and untracked traineddata were left untouched.
+
+## Spec coverage
+
+| Requirement | Files | Test |
+|---|---|---|
+| Remove nutrition parser, block and table OCR pass | `src/nutrition.ts`, `src/read-structure.ts`, `src/read-history.ts`, `src/read-sentences.ts`, `src/ocr.ts` | `tests/read-history.test.ts`, `tests/read-sentences.test.ts`, `tests/read-ocr.test.ts`; `tests/nutrition.test.ts` removed |
+| Read mode, persisted selection, shutter and hidden Area and Type | `index.html`, `src/main.ts`, `src/styles.css`, `src/strings.ts` | `scripts/screens.mjs` Read mode assertions |
+| Manual still capture, guide crop, page OCR, structure and plain-text result | `src/main.ts`, `scripts/make-read-video.py` | `scripts/screens.mjs` fake printed page |
+| Processing, cancel, blank failure, Retake and recognition-error retry | `src/main.ts`, `index.html` | `scripts/screens.mjs` cancel and blank-frame checks; `tests/read-ocr.test.ts` worker error |
+| Barcode and Text remain usable | `src/main.ts` | `scripts/screens.mjs` mode switch and existing browser checks |
+
+## Design decisions and self-review
+
+- HIGH | `src/main.ts` reuses `Camera.capturePhoto`, `readGuideCrop`, `cropReadStill`, `TextReader.readPage`, `structurePage` and `readText`; no dependency was added.
+- HIGH | Read skips barcode detector loading and requests the existing camera Read profile.
+- HIGH | Cancellation increments a token and drops the still; stale OCR completion cannot open a result.
+- HIGH | A blob photo uses `createImageBitmap` when available and `Image.decode` otherwise.
+- MED | The preview freezes behind processing and failure sheets; real photo mapping still needs device checks.
+- Review fix | In-flight cancellation and mode switching now release the busy state without allowing stale jobs to change it.
+- Review fix | Guide corners have a dark shadow so they remain visible on white paper.
+- Out of scope: T8 reader controls, Add more, live quality hints, speech, offline caching and saved Read history.
+
+## Verification evidence
+
+- `rtk npm test`, exit 0:
+
+```text
+1..80
+# tests 80
+# suites 0
+# pass 80
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+```
+
+- `rtk npm run build`, exit 0: `> tsc --noEmit && vite build`; `✓ 49 modules transformed.`; `✓ built in 94ms`.
+- `rtk git diff --check`, exit 0, no output.
+- `rtk proxy env PLAYWRIGHT_MODULE=/home/mark/.npm/_npx/420ff84f11983ee5/node_modules/playwright/index.mjs node scripts/screens.mjs`, exit 0: `Screens: passed, including Read capture, cancel, blank failure, and Barcode/Text checks`.
+- Read camera, result and failure screenshots were generated in light and dark themes. The fake page yielded `Read every word.` and `1. Open the pack.` in the result element.
+- README now describes Read capture and recovery. No changelog exists or was created.
+
+## Unverified
+
+- Real iPhone and Android still capture, crop geometry, zoom, latency and screen-reader behaviour need device checks.
+- OCR on actual labels needs the planned photo gate; the browser clip is a flat printed page.
+- The recognition-error Retry control was not forced through a browser failure; `tests/read-ocr.test.ts` covers worker recovery, and the UI handler remains unverified.

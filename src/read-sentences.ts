@@ -1,4 +1,4 @@
-import type { NutritionCell, ReadDocument } from "./read-structure.ts";
+import type { ReadDocument } from "./read-structure.ts";
 
 export type SpeechUnit = { text: string; part: number; block: number; sentence: number };
 
@@ -9,12 +9,6 @@ function sentences(text: string): string[] {
 
 function spoken(text: string): string {
   return text.replace(/\b(kJ|Cal|mg|g|mL)\b/giu, (unit) => ({ kj: "kilojoules", cal: "calories", mg: "milligrams", g: "grams", ml: "millilitres" })[unit.toLowerCase() as "kj" | "cal" | "mg" | "g" | "ml"]);
-}
-
-function cellSpeech(cell: NutritionCell): string {
-  if (cell.state === "not-read") return "not read";
-  const value = spoken(cell.text);
-  return cell.state === "unclear" ? `${value}, unclear, check the pack` : value;
 }
 
 function runningText(text: string, words: { text: string; unclear: boolean }[]): string {
@@ -40,7 +34,6 @@ export function speechUnits(document: ReadDocument): readonly SpeechUnit[] {
       if (block.kind === "heading" || block.kind === "paragraph") sentences(runningText(block.text, block.words)).forEach(append);
       else if (block.kind === "unreadable") append("This part was too small to read.");
       else if (block.kind === "steps") block.steps.forEach((step) => sentences(step.text).forEach((text, index) => append(index === 0 ? `Step ${step.number}. ${text}` : text)));
-      else if (block.kind === "nutrition") block.rows.forEach((row) => append(`${row.label}. ${block.perServe}, ${cellSpeech(row.perServe)}. ${spoken(block.per100)}, ${cellSpeech(row.per100)}.`));
     });
   }
   return units;

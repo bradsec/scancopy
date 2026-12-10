@@ -163,3 +163,11 @@ Parallelism: T2/T3/T4/T5 may run after T1 on disjoint files; T6 can run alongsid
 - Primary source check: [Standard 1.2.8, authorised 30 April 2026 version](https://www.legislation.gov.au/F2015L00395/2026-04-30/2026-04-30/text/original/pdf#page=3), accessed 2026-12-10, confirms Australian NIP scope and required format. It does not prove the provisional 10% OCR validation tolerance; that remains a parser policy from the approved architecture.
 
 Hand off: featurebuilder takes one task or this whole plan as its spec. Restore this file's gate record and verify git state before planning the next session. Do not commit or branch; the lead owns git.
+
+## Scope change (user, 2026-12-10)
+
+After the real-photo probe (26 iPhone photos in the git-excluded samplephotos/: 0 of 7 nutrition panels parsed into a table; shaded and inverted columns lost most numbers; flat paragraph text mostly readable), the user decided: "Just keep text only reading don't worry about tables etc."
+
+- Dropped: nutrition detection and parsing (src/nutrition.ts and its tests), the PSM 4 table pass, NutritionTable blocks, T9 table rendering, T11 photo check of unclear cells, U5, and the zero-wrong-confirmed-values gate.
+- Kept: T7 Read camera mode, T8 reader (paragraphs, headings, numbered steps rendered as printed text, size, Copy), T10 hints, failure and Add more, T12 read aloud, T13 offline service worker, T14 saved reads in History, T15 screens and device checks. Unclear words stay marked in the text.
+- Build order: T7 (with the nutrition removal), T8, T12, T10, T14, T13, T15.

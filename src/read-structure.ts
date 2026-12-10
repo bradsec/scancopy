@@ -4,16 +4,9 @@ export type OcrLine = { text: string; words: ReadWord[]; bbox: Bbox };
 export type OcrParagraph = { lines: OcrLine[]; bbox: Bbox };
 export type OcrBlock = { paragraphs: OcrParagraph[]; bbox: Bbox };
 export type MarkedWord = ReadWord & { unclear: boolean };
-export type NutritionCell =
-  | { state: "confirmed"; text: string; words: ReadWord[] }
-  | { state: "unclear"; text: string; words: ReadWord[] }
-  | { state: "not-read"; text: ""; words: [] };
-export type NutritionRow = { label: string; perServe: NutritionCell; per100: NutritionCell };
-export type NutritionTable = { kind: "nutrition"; text: string; perServe: string; per100: string; servingsPerPackage: NutritionCell; servingSize: NutritionCell; rows: NutritionRow[] };
 export type ReadBlock =
   | { kind: "heading" | "paragraph"; text: string; words: MarkedWord[] }
   | { kind: "steps"; text: string; steps: { number: number; text: string; words: MarkedWord[] }[]; checkOrder: boolean }
-  | NutritionTable
   | { kind: "unreadable"; text: string; words: MarkedWord[] };
 export type ReadPart = { number: number; blocks: ReadBlock[] };
 export type ReadDocument = { parts: ReadPart[]; unclearWords: number; unclearCells: number; tableLayoutFailed: boolean };

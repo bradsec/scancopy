@@ -28,24 +28,6 @@ function cleanBlock(value: unknown): ReadBlock | null {
       .map((step) => ({ number: step.number, text: step.text, words: cleanWords(step.words) }));
     return steps.length ? { kind: "steps", text: "", steps, checkOrder: value.checkOrder === true } : null;
   }
-  if (value.kind === "nutrition" && text(value.perServe) && text(value.per100) && Array.isArray(value.rows)) {
-    const cleanCell = (input: unknown) => {
-      if (!record(input) || !text(input.text) || !["confirmed", "unclear", "not-read"].includes(String(input.state))) return null;
-      return input.state === "not-read" ? { state: "not-read" as const, text: "" as const, words: [] as [] }
-        : { state: input.state as "confirmed" | "unclear", text: input.text, words: [] };
-    };
-    const servingSize = cleanCell(value.servingSize);
-    const servingsPerPackage = cleanCell(value.servingsPerPackage);
-    if (!servingSize || !servingsPerPackage) return null;
-    const rows = value.rows.map((row) => {
-      if (!record(row) || !text(row.label)) return null;
-      const perServe = cleanCell(row.perServe);
-      const per100 = cleanCell(row.per100);
-      return perServe && per100 ? { label: row.label, perServe, per100 } : null;
-    });
-    if (!rows.length || rows.some((row) => !row)) return null;
-    return { kind: "nutrition", text: "", perServe: value.perServe, per100: value.per100, servingsPerPackage, servingSize, rows: rows as NonNullable<typeof rows[number]>[] };
-  }
   return null;
 }
 
@@ -81,10 +63,6 @@ export function readText(document: ReadDocument): string {
   };
   return document.parts.flatMap((part) => part.blocks.flatMap((block) => {
     if (block.kind === "steps") return block.steps.map((step) => `${step.number}. ${markedText(step)}`);
-    if (block.kind === "nutrition") return block.rows.map((row) => {
-      const display = (cell: typeof row.perServe) => cell.state === "not-read" ? "not read" : `${cell.text}${cell.state === "unclear" ? " (unclear)" : ""}`;
-      return `${row.label}: ${display(row.perServe)} per serve, ${display(row.per100)} ${block.per100.replace(/^P/u, "p")}`;
-    });
     return block.text ? [markedText(block)] : [];
   })).join("\n");
 }
@@ -128,10 +106,8 @@ export class ReadHistory {
       const blocks = entry.document.parts.flatMap((part) => part.blocks);
       entry.document.unclearWords = blocks.reduce((count, block) => count + (block.kind === "steps"
         ? block.steps.flatMap((step) => step.words).filter((word) => word.unclear).length
-        : block.kind === "nutrition" ? 0 : block.words.filter((word) => word.unclear).length), 0);
-      entry.document.unclearCells = blocks.reduce((count, block) => block.kind === "nutrition"
-        ? count + [block.servingSize, block.servingsPerPackage, ...block.rows.flatMap((row) => [row.perServe, row.per100])].filter((cell) => cell.state === "unclear").length
-        : count, 0);
+        : block.words.filter((word) => word.unclear).length), 0);
+      entry.document.unclearCells = 0;
     }
     const next = [entry, ...this.#entries].slice(0, CAP);
     try { this.#storage.setItem(KEY, serialize(next)); }
