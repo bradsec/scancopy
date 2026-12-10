@@ -332,6 +332,9 @@ html:not(.keyboard-input) :focus-visible {
   --vf-width: min(90vw, 420px);
   height: 112px;
 }
+.camera[data-mode="barcode"][data-narrow="true"] .viewfinder {
+  height: 72px;
+}
 /* Under 560px the Barcode/Text controls take part of the bottom; only the
    guide's height shrinks so its bottom edge clears them (DESIGN.md D3). */
 @media (max-height: 559px) {
@@ -340,6 +343,9 @@ html:not(.keyboard-input) :focus-visible {
   }
   .camera[data-mode="text"] .viewfinder {
     height: min(112px, calc(116vh - 336px));
+  }
+  .camera[data-mode="barcode"][data-narrow="true"] .viewfinder {
+    height: min(72px, calc(116vh - 336px));
   }
 }
 

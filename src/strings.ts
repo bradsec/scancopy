@@ -40,6 +40,7 @@ export const S = {
 
   PILL_GET_READY: "Get ready",
   PILL_SCANNING: "Point at a barcode",
+  PILL_NARROW: "Line up one barcode in the band",
   PILL_LOADING: "Loading scanner",
   PILL_HINT: "Hold steady, a hand's width away",
   PILL_HINT_LIGHT: "Hold steady. Try the light if it's dark.",
@@ -47,6 +48,7 @@ export const S = {
   CTRL_LIGHT: "Light",
   CTRL_LIGHT_ON: "Light on",
   CTRL_HISTORY: "History",
+  CTRL_NARROW: "Narrow",
   CTRL_HISTORY_ARIA: (count: number) => `History, ${count} scans`,
 
   RESULT_HEADING_SR: "Scanned",

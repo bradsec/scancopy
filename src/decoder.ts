@@ -74,3 +74,26 @@ export function pickClosestToCentre(
   }
   return best;
 }
+
+export function pickClosestInBand(
+  detections: readonly Detection[],
+  band: { x: number; y: number; width: number; height: number },
+): Detection | undefined {
+  const cx = band.x + band.width / 2;
+  const cy = band.y + band.height / 2;
+  let best: Detection | undefined;
+  let bestDistance = Infinity;
+  for (const detection of detections) {
+    if (!detection.rawValue) continue;
+    const box = detection.boundingBox;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    if (x < band.x || x > band.x + band.width || y < band.y || y > band.y + band.height) continue;
+    const distance = Math.hypot(x - cx, y - cy);
+    if (distance < bestDistance) {
+      best = detection;
+      bestDistance = distance;
+    }
+  }
+  return best;
+}

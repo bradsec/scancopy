@@ -42,6 +42,9 @@
         <path d="M4 12h16" />
         <path d="M4 18h10" />
       </symbol>
+      <symbol id="i-narrow" viewBox="0 0 24 24">
+        <path d="M3 9h18M3 15h18M7 5v4M17 15v4" />
+      </symbol>
       <symbol id="i-check" viewBox="0 0 24 24">
         <path d="M4 12.5l5 5L20 6.5" />
       </symbol>
@@ -113,6 +116,12 @@
             <div class="slot">
               <button id="ctrl-history" class="cam-ctrl" type="button">
                 <span class="cam-ctrl-circle"><svg class="icon" aria-hidden="true"><use href="#i-history" /></svg></span>
+                <span class="cam-ctrl-label" aria-hidden="true"></span>
+              </button>
+            </div>
+            <div class="slot">
+              <button id="ctrl-narrow" class="cam-ctrl" type="button" aria-pressed="false">
+                <span class="cam-ctrl-circle"><svg class="icon" aria-hidden="true"><use href="#i-narrow" /></svg></span>
                 <span class="cam-ctrl-label" aria-hidden="true"></span>
               </button>
             </div>

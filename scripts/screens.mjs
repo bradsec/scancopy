@@ -228,6 +228,34 @@ try {
 
     // 03 Result, copied.
     {
+      const { context, page } = await newPage(plainCamera, scheme);
+      await startCamera(page);
+      await page.locator("#ctrl-narrow").click();
+      await page.locator("#pill", { hasText: "Line up one barcode in the band" }).waitFor();
+      const narrow = await page.evaluate(() => {
+        const guide = document.querySelector("#viewfinder").getBoundingClientRect();
+        const control = document.querySelector("#ctrl-narrow");
+        return control.getAttribute("aria-pressed") === "true" &&
+          localStorage.getItem("barcode-narrow-v1") === "true" && guide.height === 72;
+      });
+      if (!narrow) problems.push(`${scheme}: Narrow control, storage, or guide failed`);
+      await shot(page, `02-barcode-narrow-${scheme}.png`);
+      await closeContext(context);
+    }
+
+    // The fake barcode remains decodable through the cropped band.
+    {
+      const { context, page } = await newPage(barcodeCamera, scheme, { clipboard: true });
+      await startCamera(page);
+      await page.locator("#ctrl-narrow").click();
+      await page.locator("#result[open]").waitFor({ timeout: 15000 });
+      const value = await page.locator("#result-value").inputValue();
+      if (value !== "4006381333931") problems.push(`${scheme}: Narrow decoded ${JSON.stringify(value)}`);
+      await closeContext(context);
+    }
+
+    // 03 Result, copied.
+    {
       const { context, page } = await newPage(barcodeCamera, scheme, { clipboard: true });
       await startCamera(page);
       await page.locator("#result[open]").waitFor({ timeout: 15000 });
@@ -385,6 +413,13 @@ try {
     await page.locator("#pill", { hasText: "Point at a barcode" }).waitFor();
     await shot(page, "tablet-iphone-landscape-scanning-dark.png");
     await checkLayout(page, "scanning");
+    await page.locator("#ctrl-narrow").click();
+    const bandClearsControls = await page.evaluate(() => {
+      const band = document.querySelector("#viewfinder").getBoundingClientRect();
+      const bar = document.querySelector(".mode-row").getBoundingClientRect();
+      return band.height <= 72 && band.bottom < bar.top;
+    });
+    if (!bandClearsControls) problems.push("landscape Narrow band overlaps controls");
     await closeContext(context);
   }
   {
@@ -417,12 +452,13 @@ try {
         summary: document.querySelector("#pattern-summary").textContent,
         pattern: document.querySelector("#ctrl-pattern").getAttribute("aria-label"),
         pressed: document.querySelector("#mode-text").getAttribute("aria-pressed"),
+        narrowHidden: document.querySelector("#ctrl-narrow").hidden,
         targets: [...document.querySelectorAll(".mode-btn, #ctrl-pattern")].every(
           (b) => b.getBoundingClientRect().height >= 48,
         ),
         bottom: document.querySelector("#ctrl-history").getBoundingClientRect().bottom <= innerHeight,
       }));
-      if (chrome.summary !== "Looking for Starts with QP" || chrome.pressed !== "true" || !chrome.targets || !chrome.bottom ||
+      if (chrome.summary !== "Looking for Starts with QP" || chrome.pressed !== "true" || !chrome.narrowHidden || !chrome.targets || !chrome.bottom ||
         chrome.pattern !== "Change text pattern. Current pattern: Starts with QP") {
         problems.push(`${prefix || "iphone-"}${scheme} text chrome: ${JSON.stringify(chrome)}`);
       }
