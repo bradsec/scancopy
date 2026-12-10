@@ -129,15 +129,13 @@ instant color change. Haptic vibration still fires (not visual motion).
 - Thumb zone: every control on the camera, result, and history screens
   sits in the bottom 40% of the screen. The top area holds only
   non-interactive status.
-- Viewfinder guide: 78vw wide (max 360px), 0.75 aspect (height = 0.75 x
-  width), centered horizontally, vertical center at 42% of viewport
-  height. It is a guide only: decode the full frame in normal Barcode mode.
-- Narrow guide (Barcode mode): same width and center as the normal guide,
-  72px high. Decode only the video pixels under the band and accept codes
-  whose centers lie inside it. Under 560px height, cap the band height so
-  it clears the controls.
-- Text guide (Text mode): `min(90vw, 420px)` wide by 112px tall, same
-  centering. OCR reads only this band.
+- Viewfinder guide: Barcode is 78vw wide (max 360px); Text is
+  `min(90vw, 420px)` wide. Both center horizontally at 42% of viewport
+  height. Scan area cycles height through 1/1, 2/3, 1/2, and 1/4 of the
+  mode's guide width. Barcode decodes the full frame at 1/1; smaller sizes
+  decode only the guide and accept code centers inside it. Text always OCRs
+  only the guide. Each mode persists its own size; defaults are Barcode 1/1
+  and Text 1/4.
 - Under 560px height, the guide keeps its width and shrinks only its
   height so it clears the Barcode/Text controls; the Pattern control and
   the mode switch sit side by side in one row.
@@ -162,9 +160,9 @@ All interactive targets at least 48 x 48 CSS px (WCAG 2.2 SC 2.5.8 needs
   Torch is a toggle with `aria-pressed`; pressed state fills the circle
   `accent` with `on-accent` icon and the label changes "Light" to
   "Light on". Hidden (not disabled) when unsupported; visible controls form
-  one centered group for any count. Narrow appears only in Barcode mode;
-  its `aria-pressed` state persists in `localStorage`. Its selected circle
-  uses `accent` and `on-accent`, matching the selected mode button.
+  one centered group for any count. Scan area appears in both modes; its
+  label shows the current fraction and its accessible name spells out the
+  height. Changing size pauses detection for 1.5 seconds.
 - **Status pill**: over video, top center below the safe area, rgba(0,0,0,
   0.55) fill, white `type-small`, `radius-pill`. Non-interactive.
 - **Viewfinder**: four 28px L-shaped corners, 4px stroke, white. Lock

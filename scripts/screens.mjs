@@ -226,31 +226,35 @@ try {
       await closeContext(context);
     }
 
-    // 03 Result, copied.
+    // Scan area at half height.
     {
       const { context, page } = await newPage(plainCamera, scheme);
       await startCamera(page);
-      await page.locator("#ctrl-narrow").click();
-      await page.locator("#pill", { hasText: "Line up one barcode in the band" }).waitFor();
-      const narrow = await page.evaluate(() => {
+      await page.locator("#ctrl-area").click();
+      await page.locator("#ctrl-area").click();
+      await page.locator("#pill", { hasText: "Line up one code in the frame" }).waitFor();
+      const area = await page.evaluate(() => {
         const guide = document.querySelector("#viewfinder").getBoundingClientRect();
-        const control = document.querySelector("#ctrl-narrow");
-        return control.getAttribute("aria-pressed") === "true" &&
-          localStorage.getItem("barcode-narrow-v1") === "true" && guide.height === 72;
+        const control = document.querySelector("#ctrl-area");
+        return control.getAttribute("aria-label") === "Scan area, half height" &&
+          control.textContent.trim() === "Area 1/2" &&
+          JSON.parse(localStorage.getItem("scan-area-v1")).barcode === "1/2" &&
+          Math.abs(guide.height - guide.width / 2) < 1;
       });
-      if (!narrow) problems.push(`${scheme}: Narrow control, storage, or guide failed`);
-      await shot(page, `02-barcode-narrow-${scheme}.png`);
+      if (!area) problems.push(`${scheme}: Scan area control, storage, or guide failed`);
+      await shot(page, `02-barcode-area-half-${scheme}.png`);
       await closeContext(context);
     }
 
-    // The fake barcode remains decodable through the cropped band.
+    // The fake barcode remains decodable through the half-height crop.
     {
       const { context, page } = await newPage(barcodeCamera, scheme, { clipboard: true });
       await startCamera(page);
-      await page.locator("#ctrl-narrow").click();
+      await page.locator("#ctrl-area").click();
+      await page.locator("#ctrl-area").click();
       await page.locator("#result[open]").waitFor({ timeout: 15000 });
       const value = await page.locator("#result-value").inputValue();
-      if (value !== "4006381333931") problems.push(`${scheme}: Narrow decoded ${JSON.stringify(value)}`);
+      if (value !== "4006381333931") problems.push(`${scheme}: Scan area decoded ${JSON.stringify(value)}`);
       await closeContext(context);
     }
 
@@ -309,10 +313,10 @@ try {
   const ipadTouch = () => Object.defineProperty(navigator, "maxTouchPoints", { get: () => 5 });
   const landscape = { width: 1180, height: 820 };
   const phoneLandscape = { ...iphone, viewport: { width: 844, height: 390 }, deviceScaleFactor: 2 };
-  const narrowPhone = { ...iphone, viewport: { width: 320, height: 640 }, deviceScaleFactor: 2 };
+  const smallPhone = { ...iphone, viewport: { width: 320, height: 640 }, deviceScaleFactor: 2 };
 
   {
-    const { context, page } = await newPage(plainCamera, "light", { device: narrowPhone });
+    const { context, page } = await newPage(plainCamera, "light", { device: smallPhone });
     await shot(page, "tablet-iphone-320-start-light.png");
     await startCamera(page);
     await shot(page, "tablet-iphone-320-scanning-light.png");
@@ -413,13 +417,15 @@ try {
     await page.locator("#pill", { hasText: "Point at a barcode" }).waitFor();
     await shot(page, "tablet-iphone-landscape-scanning-dark.png");
     await checkLayout(page, "scanning");
-    await page.locator("#ctrl-narrow").click();
-    const bandClearsControls = await page.evaluate(() => {
-      const band = document.querySelector("#viewfinder").getBoundingClientRect();
+    await page.locator("#ctrl-area").click();
+    await page.locator("#ctrl-area").click();
+    const areaClearsControls = await page.evaluate(() => {
+      const area = document.querySelector("#viewfinder").getBoundingClientRect();
       const bar = document.querySelector(".mode-row").getBoundingClientRect();
-      return band.height <= 72 && band.bottom < bar.top;
+      const pill = document.querySelector("#pill").getBoundingClientRect();
+      return area.bottom < bar.top && area.top > pill.bottom;
     });
-    if (!bandClearsControls) problems.push("landscape Narrow band overlaps controls");
+    if (!areaClearsControls) problems.push("landscape Scan area overlaps pill or controls");
     await closeContext(context);
   }
   {
@@ -448,17 +454,30 @@ try {
       await page.getByRole("button", { name: "Use Starts with QP" }).click();
       await page.locator("#pill", { hasText: "Point at text" }).waitFor({ timeout: 30000 });
       await shot(page, name("10", "scanning"));
+      if (!prefix) {
+        const defaultArea = await page.locator("#ctrl-area").getAttribute("aria-label");
+        if (defaultArea !== "Scan area, quarter height") problems.push(`${scheme}: Text default area ${defaultArea}`);
+        await page.locator("#ctrl-area").click();
+        await page.locator("#pill", { hasText: "Point at text" }).waitFor({ timeout: 30000 });
+        const fullArea = await page.evaluate(() => {
+          const guide = document.querySelector("#viewfinder").getBoundingClientRect();
+          return document.querySelector("#ctrl-area").getAttribute("aria-label") === "Scan area, full height" &&
+            Math.abs(guide.height - guide.width) < 1;
+        });
+        if (!fullArea) problems.push(`${scheme}: Text full Scan area failed`);
+        await shot(page, `10-text-area-full-${scheme}.png`);
+      }
       const chrome = await page.evaluate(() => ({
         summary: document.querySelector("#pattern-summary").textContent,
         pattern: document.querySelector("#ctrl-pattern").getAttribute("aria-label"),
         pressed: document.querySelector("#mode-text").getAttribute("aria-pressed"),
-        narrowHidden: document.querySelector("#ctrl-narrow").hidden,
+        areaVisible: !document.querySelector("#ctrl-area").hidden,
         targets: [...document.querySelectorAll(".mode-btn, #ctrl-pattern")].every(
           (b) => b.getBoundingClientRect().height >= 48,
         ),
         bottom: document.querySelector("#ctrl-history").getBoundingClientRect().bottom <= innerHeight,
       }));
-      if (chrome.summary !== "Looking for Starts with QP" || chrome.pressed !== "true" || !chrome.narrowHidden || !chrome.targets || !chrome.bottom ||
+      if (chrome.summary !== "Looking for Starts with QP" || chrome.pressed !== "true" || !chrome.areaVisible || !chrome.targets || !chrome.bottom ||
         chrome.pattern !== "Change text pattern. Current pattern: Starts with QP") {
         problems.push(`${prefix || "iphone-"}${scheme} text chrome: ${JSON.stringify(chrome)}`);
       }

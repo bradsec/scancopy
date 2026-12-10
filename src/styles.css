@@ -318,7 +318,7 @@ html:not(.keyboard-input) :focus-visible {
   left: 50%;
   top: 42%;
   width: var(--vf-width);
-  height: calc(var(--vf-width) * 0.75);
+  height: calc(var(--vf-width) * var(--vf-ratio, 1));
   transform: translate(-50%, -50%);
 }
 
@@ -327,25 +327,14 @@ html:not(.keyboard-input) :focus-visible {
     --vf-width: min(78vw, 360px, 80vh);
   }
 }
-/* Text mode: a line-shaped guide; OCR reads only this band. */
+/* Text mode keeps its wider guide; OCR reads only this area. */
 .camera[data-mode="text"] .viewfinder {
   --vf-width: min(90vw, 420px);
-  height: 112px;
 }
-.camera[data-mode="barcode"][data-narrow="true"] .viewfinder {
-  height: 72px;
-}
-/* Under 560px the Barcode/Text controls take part of the bottom; only the
-   guide's height shrinks so its bottom edge clears them (DESIGN.md D3). */
+/* Under 560px, keep the guide above the mode controls and below the pill. */
 @media (max-height: 559px) {
   .viewfinder {
-    height: min(calc(var(--vf-width) * 0.75), calc(116vh - 336px));
-  }
-  .camera[data-mode="text"] .viewfinder {
-    height: min(112px, calc(116vh - 336px));
-  }
-  .camera[data-mode="barcode"][data-narrow="true"] .viewfinder {
-    height: min(72px, calc(116vh - 336px));
+    height: min(calc(var(--vf-width) * var(--vf-ratio, 1)), max(16px, calc(116vh - 336px)));
   }
 }
 

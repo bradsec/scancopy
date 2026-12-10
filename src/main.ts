@@ -2,7 +2,8 @@ import "./styles.css";
 import { APP_NAME } from "./app-name.ts";
 import { playBeep, unlockBeep } from "./beep.ts";
 import { Camera, CameraError } from "./camera.ts";
-import { getDetector, pickClosestInBand, pickClosestToCentre, type Detection, type Detector } from "./decoder.ts";
+import { getDetector, pickClosestInArea, pickClosestToCentre, type Detection, type Detector } from "./decoder.ts";
+import { nextScanArea, readScanAreas, SCAN_AREA_KEY, type ScanAreas } from "./scan-area.ts";
 import { ScanHistory, formatScanTime } from "./history.ts";
 import { TextReader } from "./ocr.ts";
 import { PatternStore } from "./pattern-store.ts";
@@ -68,7 +69,7 @@ const el = {
   pill: $("pill"),
   ctrlLight: $<HTMLButtonElement>("ctrl-light"),
   ctrlHistory: $<HTMLButtonElement>("ctrl-history"),
-  ctrlNarrow: $<HTMLButtonElement>("ctrl-narrow"),
+  ctrlArea: $<HTMLButtonElement>("ctrl-area"),
   result: $<HTMLDialogElement>("result"),
   resultHeadingSr: $("result-heading-sr"),
   resultFormat: $("result-format"),
@@ -170,10 +171,9 @@ type Mode = "barcode" | "text";
 type OcrState = "idle" | "loading" | "ready" | "failed";
 type FormKind = PatternInput["kind"];
 let mode: Mode = "barcode";
-const NARROW_KEY = "barcode-narrow-v1";
-let narrow = false;
+let scanAreas: ScanAreas = { barcode: "1/1", text: "1/4" };
 try {
-  narrow = localStorage.getItem(NARROW_KEY) === "true";
+  scanAreas = readScanAreas(localStorage);
 } catch {
   // Scanning still works when storage is blocked.
 }
@@ -194,8 +194,8 @@ let editing: Pattern | null = null;
 let removing: Pattern | null = null;
 const ocrCanvas = document.createElement("canvas");
 const ocrContext = ocrCanvas.getContext("2d", { alpha: false, willReadFrequently: true });
-const narrowCanvas = document.createElement("canvas");
-const narrowContext = narrowCanvas.getContext("2d", { alpha: false });
+const areaCanvas = document.createElement("canvas");
+const areaContext = areaCanvas.getContext("2d", { alpha: false });
 
 // ---------------------------------------------------------------------------
 // Shared helpers
@@ -405,7 +405,7 @@ function setPill(text: string): void {
 }
 
 function barcodePill(): string {
-  return narrow ? S.PILL_NARROW : S.PILL_SCANNING;
+  return scanAreas.barcode === "1/1" ? S.PILL_SCANNING : S.PILL_AREA;
 }
 
 function flashPill(text: string): void {
@@ -509,7 +509,7 @@ function startLoop(): void {
       announce(S.LIVE_TEXT_HINT);
       return;
     }
-    setPill(narrow ? S.PILL_NARROW : camera.torchSupported ? S.PILL_HINT_LIGHT : S.PILL_HINT);
+    setPill(scanAreas.barcode !== "1/1" ? S.PILL_AREA : camera.torchSupported ? S.PILL_HINT_LIGHT : S.PILL_HINT);
   }, HINT_DELAY_MS);
   scheduleTick(token);
 }
@@ -551,29 +551,30 @@ async function tick(token: number): Promise<void> {
   }
   frameContext.drawImage(el.video, 0, 0, width, height);
 
-  const crop = narrow ? guideCrop(width, height) : null;
-  if (narrow && (!crop || !narrowContext)) {
+  const reduced = scanAreas.barcode !== "1/1";
+  const crop = reduced ? guideCrop(width, height) : null;
+  if (reduced && (!crop || !areaContext)) {
     scheduleTick(token);
     return;
   }
-  if (crop && narrowContext) {
-    if (narrowCanvas.width !== Math.ceil(crop.width)) narrowCanvas.width = Math.ceil(crop.width);
-    if (narrowCanvas.height !== Math.ceil(crop.height)) narrowCanvas.height = Math.ceil(crop.height);
-    narrowContext.drawImage(el.frame, crop.x, crop.y, crop.width, crop.height,
-      0, 0, narrowCanvas.width, narrowCanvas.height);
+  if (crop && areaContext) {
+    if (areaCanvas.width !== Math.ceil(crop.width)) areaCanvas.width = Math.ceil(crop.width);
+    if (areaCanvas.height !== Math.ceil(crop.height)) areaCanvas.height = Math.ceil(crop.height);
+    areaContext.drawImage(el.frame, crop.x, crop.y, crop.width, crop.height,
+      0, 0, areaCanvas.width, areaCanvas.height);
   }
 
   let found: Detection | undefined;
   try {
-    const detections = (await detector.detect(crop ? narrowCanvas : el.frame)).filter(
+    const detections = (await detector.detect(crop ? areaCanvas : el.frame)).filter(
       (d) => d.rawValue !== ignoredValue || performance.now() > ignoreUntil,
     );
     found = crop
-      ? pickClosestInBand(detections, { x: 0, y: 0, width: narrowCanvas.width, height: narrowCanvas.height })
+      ? pickClosestInArea(detections, { x: 0, y: 0, width: areaCanvas.width, height: areaCanvas.height })
       : pickClosestToCentre(detections, width, height);
     if (found && crop) {
-      const scaleX = crop.width / narrowCanvas.width;
-      const scaleY = crop.height / narrowCanvas.height;
+      const scaleX = crop.width / areaCanvas.width;
+      const scaleY = crop.height / areaCanvas.height;
       const box = found.boundingBox;
       found = {
         ...found,
@@ -734,14 +735,15 @@ el.ctrlLight.addEventListener("click", async () => {
 });
 
 el.ctrlHistory.addEventListener("click", () => openHistory("camera"));
-el.ctrlNarrow.addEventListener("click", () => {
-  narrow = !narrow;
+el.ctrlArea.addEventListener("click", () => {
+  scanAreas[mode] = nextScanArea(scanAreas[mode]);
   try {
-    localStorage.setItem(NARROW_KEY, String(narrow));
+    localStorage.setItem(SCAN_AREA_KEY, JSON.stringify(scanAreas));
   } catch {
     // Keep the setting for this page when storage is blocked.
   }
   renderMode();
+  announce(S.CTRL_AREA_ARIA(S.AREA_NAMES[scanAreas[mode]]));
   resumeScanning(true);
 });
 
@@ -920,11 +922,13 @@ function setMode(next: Mode): void {
 
 function renderMode(): void {
   el.camera.dataset.mode = mode;
-  el.camera.dataset.narrow = String(narrow);
+  const area = scanAreas[mode];
+  const [numerator, denominator] = area.split("/").map(Number);
+  el.viewfinder.style.setProperty("--vf-ratio", String(numerator / denominator));
+  el.ctrlArea.setAttribute("aria-label", S.CTRL_AREA_ARIA(S.AREA_NAMES[area]));
+  setControlLabel(el.ctrlArea, S.CTRL_AREA_LABEL(area));
   el.modeBarcode.setAttribute("aria-pressed", String(mode === "barcode"));
   el.modeText.setAttribute("aria-pressed", String(mode === "text"));
-  el.ctrlNarrow.hidden = mode !== "barcode";
-  el.ctrlNarrow.setAttribute("aria-pressed", String(narrow));
   renderTextChrome();
 }
 
@@ -1395,7 +1399,6 @@ function fillStaticText(): void {
   el.ctrlLight.setAttribute("aria-label", S.CTRL_LIGHT);
   setControlLabel(el.ctrlLight, S.CTRL_LIGHT);
   setControlLabel(el.ctrlHistory, S.CTRL_HISTORY);
-  setControlLabel(el.ctrlNarrow, S.CTRL_NARROW);
   el.btnCopy.textContent = S.BTN_COPY;
   el.btnScanAgain.textContent = S.BTN_SCAN_AGAIN;
   el.historyTitle.textContent = S.HISTORY_TITLE;
