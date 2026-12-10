@@ -92,10 +92,10 @@ const seedPatterns = () => {
     "text-patterns-v1",
     JSON.stringify({
       recent: [
-        { kind: "code", prefix: "QP", chars: "any" },
+        { kind: "code", prefix: "QP", letters: false, numbers: false, symbols: false },
         { kind: "digits", count: 9 },
         { kind: "starts", letters: "PN", length: 10 },
-        { kind: "code", suffix: "-X", chars: "alnum" },
+        { kind: "code", suffix: "-X", letters: true, numbers: true, symbols: true },
         { kind: "custom", source: "INV-[0-9]{6}" },
       ],
       last: null,
@@ -478,18 +478,23 @@ try {
       await page.locator("#choose-code").scrollIntoViewIfNeeded();
       await shot(page, name("09", "patterns-choices"));
       await page.locator("#choose-code").click();
-      await shot(page, name("09", "code-form"));
+      if (await page.locator("#summary-chars").textContent() !== "Matches any characters.") problems.push(`${scheme}: default Code summary`);
       await page.locator("#btn-pattern-use").click();
       if (await page.locator("#error-prefix").textContent() !== "Add a start, end, or character rule.") problems.push(`${scheme}: empty Code rule accepted`);
       await page.locator("#input-suffix").fill("-X");
       await page.getByRole("switch", { name: "Letters" }).check();
       await page.getByRole("switch", { name: "Numbers" }).check();
+      await page.getByRole("switch", { name: "Symbols" }).check();
+      if (await page.locator("#summary-chars").textContent() !== "Letters and numbers, at least one of each. Symbols allowed.") problems.push(`${scheme}: changed Code summary`);
       await page.locator("#input-length").fill("6");
+      await page.locator("#summary-chars").scrollIntoViewIfNeeded();
+      await shot(page, name("09", "code-form"));
       await page.locator("#btn-pattern-use").click();
       await page.locator("#ctrl-pattern").click();
-      if (await page.getByRole("button", { name: "Use Ends -X, Letters + digits, 6 chars, active" }).count() !== 1) problems.push(`${scheme}: Code form did not save rules`);
+      if (await page.getByRole("button", { name: "Use Ends -X, Letters + numbers + symbols, 6 chars, active" }).count() !== 1) problems.push(`${scheme}: Code form did not save rules`);
       await page.getByRole("button", { name: "Edit Starts PN, 10 chars" }).click();
       if (await page.locator("#input-prefix").inputValue() !== "PN" || await page.locator("#input-length").inputValue() !== "10") problems.push(`${scheme}: migrated Code edit not prefilled`);
+      if (await page.locator("#summary-chars").textContent() !== "Matches any characters.") problems.push(`${scheme}: prefilled Code summary`);
       await page.locator("#btn-patterns-cancel").click();
       if (await page.getByRole("button", { name: "Use Starts PN, 10 chars" }).count() !== 1) problems.push(`${scheme}: old Starts pattern did not migrate`);
       await page.getByRole("button", { name: "Remove Starts QP" }).click();

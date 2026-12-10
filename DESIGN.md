@@ -223,6 +223,11 @@ All interactive targets at least 48 x 48 CSS px (WCAG 2.2 SC 2.5.8 needs
   in place; fields have persistent labels, help text, and `error` text tied
   to the field. Remove confirms inside its row on `error-tint`, in a group
   named by its question "Remove {pattern}?"; every removal is announced.
+  Code offers Letters, Numbers, and Symbols switches beneath its length field.
+  A live summary beneath the switches describes the current match rule; the
+  fieldset refers to it and its static symbol help with `aria-describedby`.
+  Letters and Numbers are allowed and required when enabled. Symbols are
+  allowed when enabled; Symbols alone matches only non-empty symbol middles.
 - **Text result**: format tag "Text", value label, then `type-small`
   `text-muted` "Pattern: {pattern}" above the status line. The outline is
   the matched word box padded 6px. Text-mode guide corners carry a soft

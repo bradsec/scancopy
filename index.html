@@ -223,11 +223,13 @@
               <p id="help-length" class="small muted"></p>
               <p id="error-length" class="field-error small" hidden></p>
             </div>
-            <fieldset id="field-chars" class="field chars-field" aria-describedby="help-chars">
+            <fieldset id="field-chars" class="field chars-field" aria-describedby="help-chars summary-chars">
               <legend id="chars-legend"></legend>
               <label><input id="chars-letters" type="checkbox" role="switch" /><span id="chars-letters-label"></span></label>
               <label><input id="chars-numbers" type="checkbox" role="switch" /><span id="chars-numbers-label"></span></label>
+              <label><input id="chars-symbols" type="checkbox" role="switch" /><span id="chars-symbols-label"></span></label>
               <p id="help-chars" class="small muted"></p>
+              <p id="summary-chars" class="small muted" aria-live="polite"></p>
             </fieldset>
             <div id="field-digits" class="field">
               <label for="input-digits"></label>

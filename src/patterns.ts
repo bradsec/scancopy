@@ -2,13 +2,15 @@
 
 import { S } from "./strings.ts";
 
+type CharacterKinds = { letters: boolean; numbers: boolean; symbols: boolean };
+
 export type Pattern =
-  | { kind: "code"; prefix?: string; suffix?: string; length?: number; chars: "any" | "alpha" | "alnum" | "digits" }
+  | ({ kind: "code"; prefix?: string; suffix?: string; length?: number } & CharacterKinds)
   | { kind: "digits"; count: number }
   | { kind: "custom"; source: string };
 
 export type PatternInput =
-  | { kind: "code"; prefix: string; suffix: string; length: string; chars: "any" | "alpha" | "alnum" | "digits" }
+  | ({ kind: "code"; prefix: string; suffix: string; length: string } & CharacterKinds)
   | { kind: "digits"; count: string }
   | { kind: "custom"; source: string };
 
@@ -95,8 +97,8 @@ export function buildPattern(input: PatternInput): BuildResult {
     const length = input.length.trim() === "" ? undefined : parseLength(input.length);
     if (length === null || (length !== undefined && !inRange(length))) return { ok: false, error: "range" };
     if (length !== undefined && (prefix || suffix) && length <= prefix.length + suffix.length) return { ok: false, error: "length" };
-    if (!prefix && !suffix && input.chars === "any") return { ok: false, error: "rule" };
-    return { ok: true, pattern: { kind: "code", ...(prefix && { prefix }), ...(suffix && { suffix }), ...(length !== undefined && { length }), chars: input.chars } };
+    if (!prefix && !suffix && !input.letters && !input.numbers && !input.symbols) return { ok: false, error: "rule" };
+    return { ok: true, pattern: { kind: "code", ...(prefix && { prefix }), ...(suffix && { suffix }), ...(length !== undefined && { length }), letters: input.letters, numbers: input.numbers, symbols: input.symbols } };
   }
   if (input.kind === "digits") {
     const text = input.count.trim();
@@ -117,10 +119,11 @@ export function buildPattern(input: PatternInput): BuildResult {
 export function patternTarget(pattern: Pattern): string {
   switch (pattern.kind) {
     case "code": {
-      const noun = pattern.chars === "digits" ? S.PATTERN_TARGET_DIGIT_CODES : pattern.chars === "alpha" ? S.PATTERN_TARGET_LETTER_CODES : S.PATTERN_TARGET_CODES;
       const ends = [pattern.prefix && S.PATTERN_TARGET_STARTING(pattern.prefix), pattern.suffix && S.PATTERN_TARGET_ENDING(pattern.suffix)].filter(Boolean).join(" and ");
-      const type = pattern.chars === "alnum" ? S.PATTERN_TARGET_ALNUM : "";
-      return `${pattern.length ? S.PATTERN_TARGET_LENGTH(pattern.length) : ""}${noun}${type ? ` ${type}` : ""}${ends ? ` ${ends}` : ""}`;
+      const kinds = [pattern.letters && "letters", pattern.numbers && "numbers"].filter(Boolean);
+      const type = kinds.length ? `with ${kinds.join(" and ")}${pattern.symbols ? " (symbols allowed)" : ""}` : pattern.symbols ? "with symbols only" : "";
+      const details = pattern.prefix && !pattern.suffix ? [ends, type] : [type, ends];
+      return `${pattern.length ? S.PATTERN_TARGET_LENGTH(pattern.length) : ""}${S.PATTERN_TARGET_CODES}${details.filter(Boolean).map((detail) => ` ${detail}`).join("")}`;
     }
     case "digits":
       return S.PATTERN_TARGET_DIGITS(pattern.count);
@@ -129,15 +132,20 @@ export function patternTarget(pattern: Pattern): string {
   }
 }
 
+export function characterSummary({ letters, numbers, symbols }: CharacterKinds): string {
+  if (letters && numbers) return symbols ? S.PATTERN_CHARS_SUMMARY_ALL : S.PATTERN_CHARS_SUMMARY_LETTERS_NUMBERS;
+  if (letters) return symbols ? S.PATTERN_CHARS_SUMMARY_LETTERS_SYMBOLS : S.PATTERN_CHARS_SUMMARY_LETTERS;
+  if (numbers) return symbols ? S.PATTERN_CHARS_SUMMARY_NUMBERS_SYMBOLS : S.PATTERN_CHARS_SUMMARY_NUMBERS;
+  return symbols ? S.PATTERN_CHARS_SUMMARY_SYMBOLS : S.PATTERN_CHARS_SUMMARY_ANY;
+}
+
 export function patternLabel(pattern: Pattern): string {
   switch (pattern.kind) {
     case "code":
       return [
         pattern.prefix && S.PATTERN_LABEL_START(pattern.prefix),
         pattern.suffix && S.PATTERN_LABEL_END(pattern.suffix),
-        pattern.chars === "alnum" && S.PATTERN_LABEL_ALNUM,
-        pattern.chars === "alpha" && S.PATTERN_LABEL_ALPHA,
-        pattern.chars === "digits" && S.PATTERN_LABEL_CODE_DIGITS,
+        [pattern.letters && S.PATTERN_CHARS_LETTERS, pattern.numbers && S.PATTERN_CHARS_NUMBERS.toLowerCase(), pattern.symbols && S.PATTERN_CHARS_SYMBOLS.toLowerCase()].filter(Boolean).join(" + ").replace(/^./, (ch) => ch.toUpperCase()),
         pattern.length && S.PATTERN_LABEL_LENGTH(pattern.length),
       ].filter(Boolean).join(", ");
     case "digits":
@@ -150,7 +158,7 @@ export function patternLabel(pattern: Pattern): string {
 export function patternKey(pattern: Pattern): string {
   switch (pattern.kind) {
     case "code":
-      return `code:${pattern.prefix ?? ""}:${pattern.suffix ?? ""}:${pattern.length ?? ""}:${pattern.chars}`;
+      return `code:${pattern.prefix ?? ""}:${pattern.suffix ?? ""}:${pattern.length ?? ""}:${Number(pattern.letters)}${Number(pattern.numbers)}${Number(pattern.symbols)}`;
     case "digits":
       return `digits:${pattern.count}`;
     case "custom":
@@ -170,21 +178,28 @@ function trimSentencePunctuation(text: string): string {
 }
 
 function trimChunk(chunk: string): string {
-  const token = trimSentencePunctuation(chunk);
+  let token = trimSentencePunctuation(chunk);
   const closer = token.at(-1);
   const opener = closer && OPENING_BRACKETS[closer];
-  if (!opener) return token;
-
-  // Find the opener for the final bracket, accounting for nested pairs.
-  let depth = 1;
-  for (let i = token.length - 2; i >= 0; i--) {
-    if (token[i] === closer) depth++;
-    if (token[i] === opener) depth--;
-    if (depth === 0) {
-      return i === 0 ? trimSentencePunctuation(token.slice(1, -1)) : token;
+  if (opener) {
+    // Find the opener for the final bracket, accounting for nested pairs.
+    let depth = 1;
+    for (let i = token.length - 2; i >= 0; i--) {
+      if (token[i] === closer) depth++;
+      if (token[i] === opener) depth--;
+      if (depth === 0) {
+        if (i === 0) token = token.slice(1, -1);
+        break;
+      }
     }
+    if (depth > 0) token = token.slice(0, -1);
   }
-  return trimSentencePunctuation(token.slice(0, -1));
+  const first = token[0];
+  if (first && ["(", "[", "{"].includes(first)) {
+    const matching = Object.entries(OPENING_BRACKETS).find(([, open]) => open === first)?.[0];
+    if (matching && [...token].filter((ch) => ch === first).length > [...token].filter((ch) => ch === matching).length) token = token.slice(1);
+  }
+  return trimSentencePunctuation(token);
 }
 
 function matchChunk(pattern: Exclude<Pattern, { kind: "custom" }>, chunk: string): string | null {
@@ -198,11 +213,13 @@ function matchChunk(pattern: Exclude<Pattern, { kind: "custom" }>, chunk: string
   if (!token.startsWith(prefix) || !token.endsWith(suffix) || ((prefix || suffix) && token.length <= prefix.length + suffix.length)) return null;
   if (pattern.length !== undefined && [...token].length !== pattern.length) return null;
   const rawMiddle = token.slice(prefix.length, suffix ? -suffix.length : undefined);
-  const middle = pattern.chars === "any" || pattern.chars === "digits" ? rawMiddle.replace(/[A-Za-z0-9]+/g, normalizeDigits) : rawMiddle;
+  const middle = (!pattern.letters && pattern.numbers || !pattern.letters && !pattern.numbers && !pattern.symbols) ? rawMiddle.replace(/[A-Za-z0-9]+/g, normalizeDigits) : rawMiddle;
   const value = prefix + middle + suffix;
-  if (pattern.chars === "alnum" && (!/^[A-Za-z0-9._/-]+$/.test(middle) || !/[A-Za-z]/.test(middle) || !/[0-9]/.test(middle))) return null;
-  if (pattern.chars === "alpha" && !/^[A-Za-z._/-]*[A-Za-z][A-Za-z._/-]*$/.test(middle)) return null;
-  if (pattern.chars === "digits" && !/^[0-9._/-]*[0-9][0-9._/-]*$/.test(middle)) return null;
+  if (pattern.letters || pattern.numbers || pattern.symbols) {
+    const symbol = /[^A-Za-z0-9\s]/;
+    if (!middle || /\s/.test(middle) || (pattern.letters && !/[A-Za-z]/.test(middle)) || (pattern.numbers && !/[0-9]/.test(middle))) return null;
+    if ((!pattern.letters && /[A-Za-z]/.test(middle)) || (!pattern.numbers && /[0-9]/.test(middle)) || (!pattern.symbols && symbol.test(middle))) return null;
+  }
   return value;
 }
 
@@ -311,7 +328,7 @@ export function pickNearest(matches: TextMatch[], cx: number, cy: number): TextM
 function legacyStart(letters: string, length: unknown): Pattern | null {
   if (!/^[A-Za-z0-9]{1,16}$/.test(letters)) return null;
   if (length !== undefined && (typeof length !== "number" || !inRange(length) || length <= letters.length)) return null;
-  return { kind: "code", prefix: letters, ...(length !== undefined && { length }), chars: "any" };
+  return { kind: "code", prefix: letters, ...(length !== undefined && { length }), letters: false, numbers: false, symbols: false };
 }
 
 export function parsePattern(item: unknown): Pattern | null {
@@ -320,12 +337,18 @@ export function parsePattern(item: unknown): Pattern | null {
   let result: BuildResult;
   if (raw.kind === "starts" && typeof raw.letters === "string") {
     return legacyStart(raw.letters, raw.length);
-  } else if (raw.kind === "code" && typeof raw.chars === "string" && ["any", "alpha", "alnum", "digits"].includes(raw.chars)) {
+  } else if (raw.kind === "code") {
+    let kinds: CharacterKinds;
+    if (typeof raw.chars === "string" && ["any", "alpha", "alnum", "digits"].includes(raw.chars) && raw.letters === undefined && raw.numbers === undefined && raw.symbols === undefined) {
+      kinds = { letters: raw.chars === "alpha" || raw.chars === "alnum", numbers: raw.chars === "digits" || raw.chars === "alnum", symbols: raw.chars !== "any" };
+    } else if (raw.chars === undefined && typeof raw.letters === "boolean" && typeof raw.numbers === "boolean" && typeof raw.symbols === "boolean") {
+      kinds = { letters: raw.letters, numbers: raw.numbers, symbols: raw.symbols };
+    } else return null;
     if ((raw.prefix !== undefined && typeof raw.prefix !== "string") || (raw.suffix !== undefined && typeof raw.suffix !== "string") || (raw.length !== undefined && typeof raw.length !== "number")) return null;
     const prefix = raw.prefix ?? "";
     const suffix = raw.suffix ?? "";
     if ((prefix && prefix !== prefix.trim()) || (suffix && suffix !== suffix.trim())) return null;
-    result = buildPattern({ kind: "code", prefix: prefix as string, suffix: suffix as string, length: raw.length === undefined ? "" : String(raw.length), chars: raw.chars as "any" | "alpha" | "alnum" | "digits" });
+    result = buildPattern({ kind: "code", prefix: prefix as string, suffix: suffix as string, length: raw.length === undefined ? "" : String(raw.length), ...kinds });
   } else if (raw.kind === "digits" && typeof raw.count === "number") {
     result = buildPattern({ kind: "digits", count: String(raw.count) });
   } else if (raw.kind === "custom" && typeof raw.source === "string") {

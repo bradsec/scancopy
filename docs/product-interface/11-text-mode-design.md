@@ -1,6 +1,6 @@
 # Text mode: interface design
 
-Current pattern choice is Code, with optional Starts with, Ends with, Length, and Letters and Numbers switches. The older Starts with examples and interface string table below record the initial design; `src/strings.ts` defines current copy.
+Current pattern choice is Code, with optional Starts with, Ends with, Length, and Letters, Numbers, and Symbols switches. The older Starts with examples and interface string table below record the initial design; `src/strings.ts` defines current copy.
 
 ## 1. Design read
 
@@ -28,7 +28,7 @@ Designing: scanner and pattern setup for one-handed phone users extracting a pri
 - F9 | Match on two consecutive reads: freeze, outline the chosen text box, beep, vibrate, attempt copy, save History, and show the result. Pick the match nearest the guide center when several qualify. Confidence HIGH: fixed brief.
 - F10 | Scan again returns to Text with the same pattern. Switching to Barcode keeps the pattern for the next Text session and leaves Barcode behavior intact. Confidence HIGH: brief and persistence decision.
 - F11 | Opening History pauses recognition. Closing it returns to the prior mode; a text row copies its value as existing rows do. Confidence HIGH: existing flow.
-- F12 | Code combines optional case-sensitive start and end, total length, and a character rule. Letters and digits requires both; digits only permits internal separators. Exactly digits matches a whole numeric token of the specified length. Confidence HIGH: current pattern definitions and tests.
+- F12 | Code combines optional case-sensitive start and end, total length, and Letters, Numbers, and Symbols switches. Enabled Letters and Numbers must occur in the middle; enabled Symbols are allowed but not required. Disabled kinds are excluded. All off allows any middle; Symbols alone allows only a non-empty symbol middle. Symbols are non-whitespace characters outside ASCII letters and digits. Exactly digits matches a whole numeric token of the specified length. Confidence HIGH: current pattern definitions and tests.
 
 ## 3. Layout and hierarchy
 
@@ -39,7 +39,7 @@ Designing: scanner and pattern setup for one-handed phone users extracting a pri
 - L5 | Text's active-pattern summary sits below the status pill as non-interactive `type-small` camera chrome: `Looking for {pattern}`. Hide it while the setup panel is open; keep Barcode's top area unchanged. Confidence MED: repeats the criterion near the aim area.
 - L6 | Text guide: four existing 28px corners at 4px, width `min(90vw, 420px)`, height 112px, center at 42% of available camera height; crop OCR to this band. Barcode retains its 78vw, max-360px, 0.75-aspect guide and full-frame decode. Confidence MED: line-shaped guide reflects the actual crop.
 - L7 | Pattern panel uses `surface`, `radius-sheet`, `shadow-sheet` over video. Top: heading `Choose a pattern`, an OCR loading progress line when needed, then recent rows if present; then Code and Exactly digits choices; Advanced custom regex last. Bottom: Cancel or Use pattern, with one primary action in each state. Confidence MED: common choices appear before syntax.
-- L8 | Form view replaces the list within the same panel. Code has persistent Starts with, Ends with, and Length labels, plus Letters and Numbers switches. Exactly digits has `Number of digits`. Custom has `Regular expression`. Keep Cancel secondary and Use pattern primary in a bottom action row. Confidence MED: no nested sheet.
+- L8 | Form view replaces the list within the same panel. Code has persistent Starts with, Ends with, and Length labels, plus Letters, Numbers, and Symbols switches. A polite live summary below the switches describes the selected kinds; the fieldset references it and static symbol help. Exactly digits has `Number of digits`. Custom has `Regular expression`. Keep Cancel secondary and Use pattern primary in a bottom action row. Confidence MED: no nested sheet.
 - L9 | Each recent row shows the human label plus separate Edit and Remove buttons. Tapping the label activates it; Edit opens its populated form; Remove asks for confirmation in the panel's action row before deletion. The active pattern cannot vanish silently: removing it returns to setup, with scanning paused, unless another valid pattern is selected. Confidence MED: guards accidental loss.
 - L10 | Result sheet keeps existing order and action placement: `Text` format tag, value label, `Pattern: {pattern}` meta, copy status, Copy and Scan again. The text outline follows the selected OCR box when available; otherwise omit it as the barcode result does. Confidence HIGH: locked result pattern.
 - L11 | Text History row keeps the existing value line and tap-to-copy behavior; meta reads `Text · {pattern} · {time}` and wraps below the value if needed. Barcode rows do not change. Confidence MED: preserves type, criterion, and time without truncating the criterion from accessibility text.

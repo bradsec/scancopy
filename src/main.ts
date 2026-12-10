@@ -14,6 +14,7 @@ import {
   LENGTH_MAX,
   LENGTH_MIN,
   buildPattern,
+  characterSummary,
   findMatches,
   patternKey,
   patternLabel,
@@ -134,6 +135,8 @@ const el = {
   inputLength: $<HTMLInputElement>("input-length"),
   charsLetters: $<HTMLInputElement>("chars-letters"),
   charsNumbers: $<HTMLInputElement>("chars-numbers"),
+  charsSymbols: $<HTMLInputElement>("chars-symbols"),
+  charsSummary: $("summary-chars"),
   inputDigits: $<HTMLInputElement>("input-digits"),
   inputRegex: $<HTMLInputElement>("input-regex"),
   patternsActions: $("patterns-actions"),
@@ -1366,8 +1369,10 @@ function showForm(kind: FormKind, prefill: Pattern | null = null): void {
   el.inputPrefix.value = prefill?.kind === "code" ? prefill.prefix ?? "" : "";
   el.inputSuffix.value = prefill?.kind === "code" ? prefill.suffix ?? "" : "";
   el.inputLength.value = prefill?.kind === "code" && prefill.length ? String(prefill.length) : "";
-  el.charsLetters.checked = prefill?.kind === "code" && ["alpha", "alnum"].includes(prefill.chars);
-  el.charsNumbers.checked = prefill?.kind === "code" && ["digits", "alnum"].includes(prefill.chars);
+  el.charsLetters.checked = prefill?.kind === "code" && prefill.letters;
+  el.charsNumbers.checked = prefill?.kind === "code" && prefill.numbers;
+  el.charsSymbols.checked = prefill?.kind === "code" && prefill.symbols;
+  updateCharacterSummary();
   el.inputDigits.value = prefill?.kind === "digits" ? String(prefill.count) : "";
   el.inputRegex.value = prefill?.kind === "custom" ? prefill.source : "";
   el.patternsList.hidden = true;
@@ -1419,9 +1424,17 @@ function errorTarget(error: PatternError): [HTMLInputElement, string] {
 }
 
 function formInput(): PatternInput {
-  if (formKind === "code") return { kind: "code", prefix: el.inputPrefix.value, suffix: el.inputSuffix.value, length: el.inputLength.value, chars: el.charsLetters.checked ? (el.charsNumbers.checked ? "alnum" : "alpha") : (el.charsNumbers.checked ? "digits" : "any") };
+  if (formKind === "code") return { kind: "code", prefix: el.inputPrefix.value, suffix: el.inputSuffix.value, length: el.inputLength.value, letters: el.charsLetters.checked, numbers: el.charsNumbers.checked, symbols: el.charsSymbols.checked };
   if (formKind === "digits") return { kind: "digits", count: el.inputDigits.value };
   return { kind: "custom", source: el.inputRegex.value };
+}
+
+function updateCharacterSummary(): void {
+  el.charsSummary.textContent = characterSummary({ letters: el.charsLetters.checked, numbers: el.charsNumbers.checked, symbols: el.charsSymbols.checked });
+}
+
+for (const input of [el.charsLetters, el.charsNumbers, el.charsSymbols]) {
+  input.addEventListener("change", updateCharacterSummary);
 }
 
 el.patternForm.addEventListener("submit", (event) => {
@@ -1552,6 +1565,7 @@ function fillStaticText(): void {
   $("chars-legend").textContent = S.PATTERN_CHARACTERS;
   $("chars-letters-label").textContent = S.PATTERN_CHARS_LETTERS;
   $("chars-numbers-label").textContent = S.PATTERN_CHARS_NUMBERS;
+  $("chars-symbols-label").textContent = S.PATTERN_CHARS_SYMBOLS;
   $("help-chars").textContent = S.PATTERN_CHARS_HELP;
   $("help-regex").textContent = S.PATTERN_REGEX_HELP;
   el.btnPatternsCancel.textContent = S.PATTERN_CANCEL;
