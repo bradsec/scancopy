@@ -341,10 +341,11 @@ html:not(.keyboard-input) :focus-visible {
   --vf-width: min(78vw, 360px);
   position: absolute;
   left: 50%;
-  top: 42%;
+  top: var(--vf-center, 42%);
   width: var(--vf-width);
-  height: calc(var(--vf-width) * var(--vf-ratio, 1));
+  height: min(calc(var(--vf-width) * var(--vf-ratio, 1)), var(--vf-free-height, 100%));
   transform: translate(-50%, -50%);
+  overflow: hidden;
 }
 
 @media (max-height: 559px) {
@@ -355,12 +356,6 @@ html:not(.keyboard-input) :focus-visible {
 /* Text mode keeps its wider guide; OCR reads only this area. */
 .camera[data-mode="text"] .viewfinder {
   --vf-width: min(90vw, 420px);
-}
-/* Under 560px, keep the guide above the mode controls and below the pill. */
-@media (max-height: 559px) {
-  .viewfinder {
-    height: min(calc(var(--vf-width) * var(--vf-ratio, 1)), max(16px, calc(116vh - 336px)));
-  }
 }
 
 .corner {
@@ -975,12 +970,10 @@ dialog.closing::backdrop {
   cursor: pointer;
 }
 .pattern-ctrl-label {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
+  display: block;
   overflow: hidden;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .mode-switch {
   display: grid;

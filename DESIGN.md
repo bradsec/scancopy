@@ -139,15 +139,16 @@ instant color change. Haptic vibration still fires (not visual motion).
   sits in the bottom 40% of the screen. The top area holds only
   non-interactive status.
 - Viewfinder guide: Barcode is 78vw wide (max 360px); Text is
-  `min(90vw, 420px)` wide. Both center horizontally at 42% of viewport
-  height. Scan area cycles height through 1/1, 2/3, 1/2, and 1/4 of the
-  mode's guide width. Barcode decodes the full frame at 1/1; smaller sizes
+  `min(90vw, 420px)` wide. Both center horizontally. The guide centers
+  vertically in the free band between the bottom of the top status stack
+  and the top of the bottom controls, with 12px clearance on each side.
+  Scan area cycles height through 1/1, 2/3, 1/2, and 1/4 of the mode's
+  guide width, capped by the free band's height. The guide collapses if
+  no band remains. Barcode decodes the full frame at 1/1; smaller sizes
   decode only the guide and accept code centers inside it. Text always OCRs
   only the guide. Each mode persists its own size; defaults are Barcode 1/1
   and Text 1/4.
-- Under 560px height, the guide keeps its width and shrinks only its
-  height so it clears the Barcode/Text controls; the Pattern control and
-  the mode switch sit side by side in one row.
+- Under 560px height, the Pattern control and mode switch sit side by side.
 
 ## Components
 

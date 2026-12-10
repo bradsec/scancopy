@@ -66,6 +66,8 @@ const el = {
   video: $<HTMLVideoElement>("video"),
   frame: $<HTMLCanvasElement>("frame"),
   viewfinder: $("viewfinder"),
+  cameraTop: $<HTMLElement>("camera-top"),
+  cameraBottom: $<HTMLElement>("camera-bottom"),
   pill: $("pill"),
   ctrlLight: $<HTMLButtonElement>("ctrl-light"),
   ctrlHistory: $<HTMLButtonElement>("ctrl-history"),
@@ -371,6 +373,7 @@ function showCameraView(): void {
   const wasHidden = el.camera.hidden;
   el.message.hidden = true;
   el.camera.hidden = false;
+  updateGuideBand();
   updateCameraControls();
   if (!el.result.open && !el.history.open && !el.patterns.open) {
     if (mode === "text") setPill(textIdlePill());
@@ -936,7 +939,24 @@ function renderMode(): void {
   el.modeBarcode.setAttribute("aria-pressed", String(mode === "barcode"));
   el.modeText.setAttribute("aria-pressed", String(mode === "text"));
   renderTextChrome();
+  updateGuideBand();
 }
+
+function updateGuideBand(): void {
+  if (el.camera.hidden) return;
+  const top = el.cameraTop.getBoundingClientRect().bottom + 12;
+  const bottom = el.cameraBottom.getBoundingClientRect().top - 12;
+  const cameraTop = el.camera.getBoundingClientRect().top;
+  el.viewfinder.style.setProperty("--vf-center", `${(top + bottom) / 2 - cameraTop}px`);
+  el.viewfinder.style.setProperty("--vf-free-height", `${Math.max(0, bottom - top)}px`);
+}
+
+const guideObserver = new ResizeObserver(updateGuideBand);
+guideObserver.observe(el.cameraTop);
+guideObserver.observe(el.cameraBottom);
+window.addEventListener("resize", updateGuideBand);
+window.addEventListener("orientationchange", updateGuideBand);
+window.visualViewport?.addEventListener("resize", updateGuideBand);
 
 function loadText(): string {
   return ocrPercent === null ? S.TEXT_LOAD : S.TEXT_LOAD_PERCENT(ocrPercent);

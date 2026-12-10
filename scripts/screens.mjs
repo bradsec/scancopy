@@ -160,6 +160,14 @@ async function shot(page, name) {
   await page.waitForTimeout(400);
   const scroll = await page.evaluate(() => ({ height: innerHeight, document: document.scrollingElement.scrollHeight }));
   if (scroll.document > scroll.height) problems.push(`${name}: document scroll ${scroll.document} > ${scroll.height}`);
+  const guideClear = await page.evaluate(() => {
+    if (document.querySelector("#camera").hidden) return true;
+    const guide = document.querySelector("#viewfinder").getBoundingClientRect();
+    const top = document.querySelector("#camera-top").getBoundingClientRect();
+    const bottom = document.querySelector("#camera-bottom").getBoundingClientRect();
+    return guide.height === 0 || (guide.bottom <= bottom.top && guide.top >= top.bottom);
+  });
+  if (!guideClear) problems.push(`${name}: guide intersects status or controls`);
   await page.screenshot({ path: join(outDir, name) });
   console.log(`wrote ${name}`);
 }
@@ -540,6 +548,21 @@ try {
     }
   };
   for (const scheme of ["light", "dark"]) await textShots(scheme, iphone, "");
+  for (const scheme of ["light", "dark"]) {
+    const device = { ...iphone, viewport: { width: 390, height: 664 } };
+    const { context, page } = await newPage(plainCamera, scheme, { init: [seedPatterns, seedActivePattern], device });
+    await startCamera(page);
+    await page.locator("#mode-text").click();
+    await page.locator("#ctrl-area").click();
+    if (await page.locator("#ctrl-area").getAttribute("aria-label") !== "Area 1/1, full height") {
+      problems.push(`${scheme}: short iPhone Text area did not reach 1/1`);
+    }
+    const patternLines = await page.locator("#ctrl-pattern-label").evaluate((label) =>
+      label.getBoundingClientRect().height / parseFloat(getComputedStyle(label).lineHeight));
+    if (patternLines > 1.05) problems.push(`${scheme}: Pattern label wraps`);
+    await shot(page, `10-text-area-full-iphone-browser-${scheme}.png`);
+    await closeContext(context);
+  }
   await textShots("dark", { ...ipad, viewport: landscape }, "tablet-ipad-landscape-");
 
   // A custom pattern that backtracks past the match budget on the test line
