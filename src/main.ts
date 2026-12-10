@@ -17,6 +17,7 @@ import {
   findMatches,
   patternKey,
   patternLabel,
+  patternTarget,
   pickNearest,
   type OcrLine,
   type Pattern,
@@ -382,7 +383,7 @@ function showCameraView(): void {
     // region gives screen reader users the camera context.
     if (wasHidden) el.ctrlHistory.focus();
     if (mode === "barcode") announce(S.LIVE_CAMERA_ON);
-    else if (activePattern) announce(S.LIVE_PATTERN_ACTIVE(patternLabel(activePattern)));
+    else if (activePattern) announce(S.LIVE_PATTERN_ACTIVE(patternTarget(activePattern)));
   }
 }
 
@@ -924,7 +925,7 @@ function setMode(next: Mode): void {
       openPatterns(el.modeText);
       return;
     }
-    if (ocrState === "ready") announce(S.LIVE_PATTERN_ACTIVE(patternLabel(activePattern)));
+    if (ocrState === "ready") announce(S.LIVE_PATTERN_ACTIVE(patternTarget(activePattern)));
   }
   resumeScanning(true);
 }
@@ -982,7 +983,7 @@ function renderTextChrome(): void {
   el.ctrlPatternLabel.textContent = label ? S.PATTERN_CTRL(label) : S.PATTERN_CTRL_EMPTY;
   el.ctrlPattern.setAttribute("aria-label", label ? S.PATTERN_CTRL_ARIA(label) : S.PATTERN_CTRL_EMPTY);
   el.patternSummary.hidden = !label;
-  el.patternSummary.textContent = label ? S.PATTERN_SUMMARY(label) : "";
+  el.patternSummary.textContent = activePattern ? S.PATTERN_SUMMARY(patternTarget(activePattern)) : "";
   setProgress(el.ocrProgress);
   el.textStatus.hidden = !text || el.patterns.open || (el.patternSummary.hidden && el.ocrProgress.hidden);
 
@@ -1018,7 +1019,7 @@ function ensureOcr(): void {
         renderTextChrome();
         if (mode !== "text") return;
         setPill(textIdlePill());
-        if (activePattern) announce(S.LIVE_TEXT_READY(patternLabel(activePattern)));
+        if (activePattern) announce(S.LIVE_TEXT_READY(patternTarget(activePattern)));
         resumeScanning();
       },
       () => {
@@ -1415,7 +1416,7 @@ function choosePattern(pattern: Pattern): void {
   candidate = null;
   renderTextChrome();
   patternsCloseMessage =
-    ocrState === "ready" || mode !== "text" ? S.LIVE_PATTERN_ACTIVE(patternLabel(pattern)) : "";
+    ocrState === "ready" || mode !== "text" ? S.LIVE_PATTERN_ACTIVE(patternTarget(pattern)) : "";
   requestClosePatterns();
 }
 

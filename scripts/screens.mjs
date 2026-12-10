@@ -502,7 +502,7 @@ try {
         ),
         bottom: document.querySelector("#ctrl-history").getBoundingClientRect().bottom <= innerHeight,
       }));
-      if (chrome.summary !== "Looking for Starts with QP" || chrome.pressed !== "true" || !chrome.areaVisible || !chrome.targets || !chrome.bottom ||
+      if (chrome.summary !== "Looking for codes starting with QP" || chrome.pressed !== "true" || !chrome.areaVisible || !chrome.targets || !chrome.bottom ||
         chrome.pattern !== "Pattern: Starts with QP. Change pattern") {
         problems.push(`${prefix || "iphone-"}${scheme} text chrome: ${JSON.stringify(chrome)}`);
       }

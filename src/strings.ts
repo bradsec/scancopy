@@ -143,6 +143,11 @@ export const S = {
   PATTERN_LABEL_STARTS_LENGTH: (letters: string, length: number) => `Starts with ${letters} (${length} characters)`,
   PATTERN_LABEL_DIGITS: (count: number) => (count === 1 ? "1 digit" : `${count} digits`),
   PATTERN_LABEL_CUSTOM: (source: string) => `Custom pattern: ${source}`,
+  PATTERN_TARGET_STARTS: (letters: string) => `codes starting with ${letters}`,
+  PATTERN_TARGET_STARTS_LENGTH: (letters: string, length: number) =>
+    `${length}-character codes starting with ${letters}`,
+  PATTERN_TARGET_DIGITS: (count: number) => `${count}-digit numbers`,
+  PATTERN_TARGET_CUSTOM: (source: string) => `text matching ${source}`,
   PATTERN_LETTERS: "Prefix",
   PATTERN_LETTERS_HELP: "Matches the start of a code (case-sensitive).",
   PATTERN_TOTAL_LENGTH: "Total length (optional)",

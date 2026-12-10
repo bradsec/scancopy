@@ -109,6 +109,20 @@ export function buildPattern(input: PatternInput): BuildResult {
   return { ok: true, pattern: { kind: "custom", source } };
 }
 
+// What the scanner is looking for, phrased to follow "Looking for".
+export function patternTarget(pattern: Pattern): string {
+  switch (pattern.kind) {
+    case "starts":
+      return pattern.length
+        ? S.PATTERN_TARGET_STARTS_LENGTH(pattern.letters, pattern.length)
+        : S.PATTERN_TARGET_STARTS(pattern.letters);
+    case "digits":
+      return S.PATTERN_TARGET_DIGITS(pattern.count);
+    case "custom":
+      return S.PATTERN_TARGET_CUSTOM(pattern.source);
+  }
+}
+
 export function patternLabel(pattern: Pattern): string {
   switch (pattern.kind) {
     case "starts":

@@ -5,6 +5,7 @@ import {
   MIN_WORD_CONFIDENCE,
   buildPattern,
   confidentWords,
+  patternTarget,
   findMatches,
   normalizeDigits,
   parsePattern,
@@ -222,4 +223,11 @@ test("pushRecent puts newest first, dedupes, caps at 8", () => {
   recent = pushRecent(recent, { kind: "digits", count: 5 });
   assert.deepEqual(recent.map((p) => (p.kind === "digits" ? p.count : 0)), [5, 10, 9, 8, 7, 6, 4, 3]);
   assert.notEqual(patternKey({ kind: "starts", letters: "QP" }), patternKey({ kind: "starts", letters: "QP", length: 11 }));
+});
+
+test("patternTarget phrases each pattern to follow 'Looking for'", () => {
+  assert.equal(patternTarget({ kind: "starts", letters: "QP" }), "codes starting with QP");
+  assert.equal(patternTarget({ kind: "starts", letters: "QP", length: 12 }), "12-character codes starting with QP");
+  assert.equal(patternTarget({ kind: "digits", count: 9 }), "9-digit numbers");
+  assert.equal(patternTarget({ kind: "custom", source: "INV-[0-9]{6}" }), "text matching INV-[0-9]{6}");
 });
