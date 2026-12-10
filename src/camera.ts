@@ -1,8 +1,10 @@
 export type CameraErrorKind = "denied" | "no-camera" | "busy" | "failed";
 
 export class CameraError extends Error {
-  constructor(readonly kind: CameraErrorKind, cause?: unknown) {
+  readonly kind: CameraErrorKind;
+  constructor(kind: CameraErrorKind, cause?: unknown) {
     super(kind, { cause });
+    this.kind = kind;
   }
 }
 
@@ -63,16 +65,23 @@ export class Camera {
 
   // Resolves true when this call's stream is now live, false when a newer
   // start() or a stop() superseded it while it was pending.
-  async start(): Promise<boolean> {
+  async start(profile: "scan" | "read" = "scan"): Promise<boolean> {
     this.stop();
     const generation = this.#generation;
     const video: MediaTrackConstraints = { facingMode: { ideal: "environment" } };
-    video.width = { ideal: 1280 };
-    video.height = { ideal: 720 };
+    video.width = { ideal: profile === "read" ? 1920 : 1280 };
+    video.height = { ideal: profile === "read" ? 1080 : 720 };
 
     let stream: MediaStream;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ video, audio: false });
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video, audio: false });
+      } catch (error) {
+        if (profile !== "read" || generation !== this.#generation || !(error instanceof Error) || error.name !== "OverconstrainedError") throw error;
+        video.width = { ideal: 1280 };
+        video.height = { ideal: 720 };
+        stream = await navigator.mediaDevices.getUserMedia({ video, audio: false });
+      }
     } catch (error) {
       if (generation !== this.#generation) return false;
       throw new CameraError(classify(error), error);
@@ -84,6 +93,20 @@ export class Camera {
     this.#stream = stream;
     this.#video.srcObject = stream;
     try {
+      if (profile === "read") {
+        const track = stream.getVideoTracks()[0];
+        if (track && typeof track.getCapabilities === "function" && typeof track.applyConstraints === "function") {
+          let capabilities: MediaTrackCapabilities = {};
+          try { capabilities = track.getCapabilities(); }
+          catch { /* The requested stream remains usable. */ }
+          const width = capabilities.width?.max;
+          const height = capabilities.height?.max;
+          if (width && height && width > 1920 && height > 1080) {
+            try { await track.applyConstraints({ width: { ideal: width }, height: { ideal: height } }); }
+            catch { /* The 1920x1080 stream remains usable. */ }
+          }
+        }
+      }
       await this.#video.play();
     } catch (error) {
       if (generation !== this.#generation) return false;
@@ -91,6 +114,33 @@ export class Camera {
       throw new CameraError("failed", error);
     }
     return generation === this.#generation;
+  }
+
+  async capturePhoto(): Promise<Blob | HTMLCanvasElement> {
+    const track = this.#track;
+    if (!track) throw new CameraError("no-camera");
+    const ImageCaptureClass = (globalThis as typeof globalThis & { ImageCapture?: new (track: MediaStreamTrack) => { takePhoto?: () => Promise<Blob> } }).ImageCapture;
+    if (ImageCaptureClass) {
+      try {
+        const capture = new ImageCaptureClass(track);
+        if (typeof capture.takePhoto === "function") {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("Photo timed out")), 3000); });
+          const photo = await Promise.race([capture.takePhoto(), timeout]).finally(() => clearTimeout(timer));
+          if (photo.size > 0) return photo;
+        }
+      } catch { /* Frame capture remains available. */ }
+    }
+    const width = this.#video.videoWidth;
+    const height = this.#video.videoHeight;
+    if (!width || !height) throw new CameraError("failed");
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext("2d");
+    if (!context) throw new CameraError("failed");
+    context.drawImage(this.#video, 0, 0, width, height);
+    return canvas;
   }
 
   stop(): void {

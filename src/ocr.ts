@@ -1,5 +1,6 @@
 import type { Worker as TesseractWorker } from "tesseract.js";
 import type { OcrLine } from "./patterns.ts";
+import type { Bbox, OcrBlock } from "./read-structure.ts";
 
 // The loader reports progress per stage, in this order, each from 0 to 1.
 // The overall fraction counts finished stages plus the current stage's own
@@ -21,6 +22,11 @@ const OEM_LSTM_ONLY = 1;
 export class TextReader {
   #worker: TesseractWorker | null = null;
   #loading: Promise<void> | null = null;
+  #pending: Promise<void> = Promise.resolve();
+
+  constructor(worker?: TesseractWorker) {
+    this.#worker = worker ?? null;
+  }
 
   get ready(): boolean {
     return this.#worker !== null;
@@ -38,6 +44,7 @@ export class TextReader {
     const worker = this.#worker;
     this.#worker = null;
     this.#loading = null;
+    await this.#pending;
     await worker?.terminate();
   }
 
@@ -101,8 +108,7 @@ export class TextReader {
   }
 
   async read(image: HTMLCanvasElement): Promise<OcrLine[]> {
-    if (!this.#worker) throw new Error("Text reader not loaded");
-    const { data } = await this.#worker.recognize(image, {}, { text: false, blocks: true });
+    const data = await this.#recognize(image, PSM_SINGLE_BLOCK);
     const lines: OcrLine[] = [];
     for (const block of data.blocks ?? []) {
       for (const paragraph of block.paragraphs) {
@@ -120,5 +126,23 @@ export class TextReader {
       }
     }
     return lines;
+  }
+
+  async readPage(image: HTMLCanvasElement, mode: "page" | "table", rectangle?: Bbox): Promise<readonly OcrBlock[]> {
+    if (rectangle && (!Number.isFinite(rectangle.x0) || !Number.isFinite(rectangle.y0) || rectangle.x1 <= rectangle.x0 || rectangle.y1 <= rectangle.y0)) throw new Error("Invalid OCR rectangle");
+    const data = await this.#recognize(image, mode === "page" ? "3" : "4", rectangle);
+    return (data.blocks ?? []) as OcrBlock[];
+  }
+
+  #recognize(image: HTMLCanvasElement, psm: string, rectangle?: Bbox): Promise<Awaited<ReturnType<TesseractWorker["recognize"]>>["data"]> {
+    const worker = this.#worker;
+    if (!worker) return Promise.reject(new Error("Text reader not loaded"));
+    const run = this.#pending.then(async () => {
+      await worker.setParameters({ tessedit_pageseg_mode: psm as never, preserve_interword_spaces: psm === "4" ? "1" : "0" });
+      const options = rectangle ? { rectangle: { left: rectangle.x0, top: rectangle.y0, width: rectangle.x1 - rectangle.x0, height: rectangle.y1 - rectangle.y0 } } : {};
+      return (await worker.recognize(image, options, { text: false, blocks: true })).data;
+    });
+    this.#pending = run.then(() => undefined, () => undefined);
+    return run;
   }
 }
