@@ -74,6 +74,7 @@ const el = {
   ctrlLight: $<HTMLButtonElement>("ctrl-light"),
   ctrlHistory: $<HTMLButtonElement>("ctrl-history"),
   ctrlArea: $<HTMLButtonElement>("ctrl-area"),
+  ctrlZoom: $<HTMLButtonElement>("ctrl-zoom"),
   result: $<HTMLDialogElement>("result"),
   resultHeadingSr: $("result-heading-sr"),
   resultFormat: $("result-format"),
@@ -158,6 +159,9 @@ let detector: Detector | null = null;
 let detectorPromise: Promise<Detector> | null = null;
 
 let messageKind: MessageKind = "start";
+// Requested camera zoom, and the level a new stream starts at.
+let zoomLevel = 1;
+let zoomDefault = 1;
 let starting = false;
 let resumeOnReturn = false;
 let loopToken = 0;
@@ -368,7 +372,9 @@ async function startCamera(
   }
 
   // A new stream starts at the camera's default zoom; match it.
-  setDigitalZoom(1);
+  zoomDefault = camera.zoomRange ? camera.zoomLevel : 1;
+  zoomLevel = zoomDefault;
+  el.camera.style.setProperty("--zoom", "1");
   showCameraView();
   if (pause) resumeScanning(true);
 
@@ -404,6 +410,7 @@ function updateCameraControls(): void {
   el.ctrlLight.hidden = !camera.torchSupported;
   // A toggle keeps one name; aria-pressed and the filled circle carry the state.
   el.ctrlLight.setAttribute("aria-pressed", String(camera.torchOn));
+  updateZoomControl();
   updateHistoryEntryPoints();
 }
 
@@ -758,7 +765,6 @@ el.ctrlLight.addEventListener("click", async () => {
 // it scales the video and the frozen frame together: guideCrop and the
 // outlines measure the video's on-screen box, so they follow the scale.
 const DIGITAL_ZOOM_MAX = 4;
-let digitalZoom = 1;
 const pinchPoints = new Map<number, { x: number; y: number }>();
 let pinchStart: { distance: number; zoom: number } | null = null;
 
@@ -767,9 +773,26 @@ function pinchDistance(): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
-function setDigitalZoom(level: number): void {
-  digitalZoom = level;
-  el.camera.style.setProperty("--zoom", String(level));
+function setZoom(level: number): void {
+  const range = camera.zoomRange;
+  if (range) {
+    zoomLevel = Math.min(range.max, Math.max(range.min, level));
+    camera.setZoom(zoomLevel);
+  } else {
+    zoomLevel = Math.min(DIGITAL_ZOOM_MAX, Math.max(1, level));
+    el.camera.style.setProperty("--zoom", String(zoomLevel));
+  }
+  updateZoomControl();
+}
+
+// Shown only while the zoom is off its default; tapping it goes back.
+function updateZoomControl(): void {
+  const level = (zoomLevel / zoomDefault).toFixed(1);
+  const zoomed = level !== "1.0";
+  if (!zoomed && document.activeElement === el.ctrlZoom) el.ctrlHistory.focus();
+  el.ctrlZoom.hidden = !zoomed;
+  setControlLabel(el.ctrlZoom, S.CTRL_ZOOM_LABEL(level));
+  el.ctrlZoom.setAttribute("aria-label", S.CTRL_ZOOM_ARIA(level));
 }
 
 el.camera.addEventListener("pointerdown", (event) => {
@@ -778,17 +801,14 @@ el.camera.addEventListener("pointerdown", (event) => {
   if (pinchPoints.size !== 2) return;
   const distance = pinchDistance();
   if (!distance) return;
-  pinchStart = { distance, zoom: camera.zoomRange ? camera.zoomLevel : digitalZoom };
+  pinchStart = { distance, zoom: zoomLevel };
 });
 
 el.camera.addEventListener("pointermove", (event) => {
   if (!pinchPoints.has(event.pointerId)) return;
   pinchPoints.set(event.pointerId, { x: event.clientX, y: event.clientY });
   if (!pinchStart || pinchPoints.size !== 2) return;
-  const level = (pinchStart.zoom * pinchDistance()) / pinchStart.distance;
-  const range = camera.zoomRange;
-  if (range) camera.setZoom(Math.min(range.max, Math.max(range.min, level)));
-  else setDigitalZoom(Math.min(DIGITAL_ZOOM_MAX, Math.max(1, level)));
+  setZoom((pinchStart.zoom * pinchDistance()) / pinchStart.distance);
 });
 
 for (const type of ["pointerup", "pointercancel"] as const) {
@@ -797,6 +817,8 @@ for (const type of ["pointerup", "pointercancel"] as const) {
     if (pinchPoints.size < 2) pinchStart = null;
   });
 }
+
+el.ctrlZoom.addEventListener("click", () => setZoom(zoomDefault));
 
 // Safari's own pinch gesture would zoom the whole page instead.
 el.camera.addEventListener("gesturestart", (event) => event.preventDefault());

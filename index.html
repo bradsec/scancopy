@@ -46,6 +46,11 @@
         <rect x="3" y="5" width="18" height="14" rx="1" />
         <path d="M12 7v10m-2-8 2-2 2 2m-4 6 2 2 2-2" />
       </symbol>
+      <symbol id="i-zoom-reset" viewBox="0 0 24 24">
+        <circle cx="10.5" cy="10.5" r="6.5" />
+        <path d="M15.5 15.5 21 21" />
+        <path d="M7.5 10.5h6" />
+      </symbol>
       <symbol id="i-check" viewBox="0 0 24 24">
         <path d="M4 12.5l5 5L20 6.5" />
       </symbol>
@@ -124,6 +129,12 @@
             <div class="slot">
               <button id="ctrl-area" class="cam-ctrl" type="button">
                 <span class="cam-ctrl-circle"><svg class="icon" aria-hidden="true"><use href="#i-area" /></svg></span>
+                <span class="cam-ctrl-label" aria-hidden="true"></span>
+              </button>
+            </div>
+            <div class="slot">
+              <button id="ctrl-zoom" class="cam-ctrl" type="button" hidden>
+                <span class="cam-ctrl-circle"><svg class="icon" aria-hidden="true"><use href="#i-zoom-reset" /></svg></span>
                 <span class="cam-ctrl-label" aria-hidden="true"></span>
               </button>
             </div>

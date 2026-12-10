@@ -55,6 +55,8 @@ export const S = {
     "1/2": "half height",
     "1/4": "quarter height",
   },
+  CTRL_ZOOM_LABEL: (level: string) => `${level}x`,
+  CTRL_ZOOM_ARIA: (level: string) => `${level}x, reset zoom`,
   CTRL_HISTORY_ARIA: (count: number) => `History, ${count} ${count === 1 ? "scan" : "scans"}`,
 
   RESULT_HEADING_SR: "Scanned",

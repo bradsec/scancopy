@@ -173,6 +173,9 @@ All interactive targets at least 48 x 48 CSS px (WCAG 2.2 SC 2.5.8 needs
   one centered group for any count. Scan area appears in both modes; its
   label shows the current fraction and its accessible name starts with
   that label, then spells out the height ("Area 1/4, quarter height"). Changing size pauses detection for 1.5 seconds.
+  Zoom reset appears only while a pinch has moved the zoom off its
+  default: label is the relative level ("1.5x"), name "1.5x, reset
+  zoom"; tapping it restores the default and hides it.
 - **Status pill**: over video, top center below the safe area, rgba(0,0,0,
   0.55) fill, white `type-small`, `radius-pill`. Non-interactive. It and
   the Text-mode pattern summary stack in one column, so enlarged text
