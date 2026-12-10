@@ -1,4 +1,4 @@
-import { getStorage } from "./history.ts";
+import { getStorage, type HistoryEntry } from "./history.ts";
 import { buildReadDocument, type MarkedWord, type ReadBlock, type ReadDocument, type ReadPart } from "./read-structure.ts";
 import { S } from "./strings.ts";
 
@@ -62,6 +62,28 @@ export function readText(document: ReadDocument): string {
     if (block.kind === "steps") return block.steps.map((step) => `${step.number}. ${markedText(step)}`);
     return block.text ? [markedText(block)] : [];
   })).join("\n");
+}
+
+export type HistoryRow = { kind: "scan"; entry: HistoryEntry } | { kind: "read"; entry: SavedRead };
+
+// The History view only: both stores keep their own keys (architecture D7).
+// Newest first; on equal times a saved read comes first.
+export function mergeHistory(scans: readonly HistoryEntry[], reads: readonly SavedRead[]): HistoryRow[] {
+  const rows: HistoryRow[] = [
+    ...reads.map((entry) => ({ kind: "read" as const, entry })),
+    ...scans.map((entry) => ({ kind: "scan" as const, entry })),
+  ];
+  return rows.sort((a, b) => b.entry.time - a.entry.time);
+}
+
+const PREVIEW_LENGTH = 80;
+
+// A one-line taste of the text after the title, for the History row.
+export function readPreview(read: SavedRead): string {
+  const lines = readText(read.document).split("\n");
+  if (lines[0] === read.title) lines.shift();
+  const preview = lines.join(" ").trim();
+  return preview.length > PREVIEW_LENGTH ? `${preview.slice(0, PREVIEW_LENGTH - 1)}\u2026` : preview;
 }
 
 export class ReadHistory {

@@ -411,6 +411,85 @@ try {
       if (!await page.locator("#ctrl-pattern").isVisible()) problems.push(`${scheme}: Text Pattern missing after Read`);
       await closeContext(context);
     }
+    // Saved reads: no autosave, Save and its failure, Done confirmation Save,
+    // merged History, reopen, Delete, and Clear all across both stores.
+    {
+      const { context, page } = await newPage(readCamera, scheme, { device: iphone, init: [seedHistory] });
+      const savedCount = () => page.evaluate(() => JSON.parse(localStorage.getItem("read-history-v1") ?? "[]").length);
+      const failStore = (on) => page.evaluate((fail) => {
+        const proto = Object.getPrototypeOf(localStorage);
+        window.realSet ??= proto.setItem;
+        window.realRemove ??= proto.removeItem;
+        proto.setItem = fail ? function (key, value) { if (key === "read-history-v1") throw new Error("quota"); return window.realSet.call(this, key, value); } : window.realSet;
+        proto.removeItem = fail ? function (key) { if (key === "read-history-v1") throw new Error("blocked"); return window.realRemove.call(this, key); } : window.realRemove;
+      }, on);
+      const capture = async () => {
+        await page.locator("#read-shutter").click();
+        await page.locator("#read-result[open]").waitFor({ timeout: 30000 });
+      };
+      await startCamera(page);
+      await page.locator("#mode-read").click();
+      await capture();
+      if (await savedCount() !== 0) problems.push(`${scheme}: a read was saved without Save`);
+      if (await page.locator("#read-save").textContent() !== "Save" || await page.locator("#read-delete").isVisible()) problems.push(`${scheme}: reader Save control`);
+      await failStore(true);
+      await page.locator("#read-save").click();
+      if (await page.locator("#read-copy-status").textContent() !== "Couldn't save. Storage on this device is full or turned off." || await page.locator("#read-save").isDisabled()) problems.push(`${scheme}: Save failure not reported honestly`);
+      await failStore(false);
+      await page.locator("#read-save").click();
+      if (await page.locator("#read-save").textContent() !== "Saved" || !await page.locator("#read-save").isDisabled() || await page.locator("#read-copy-status").textContent() !== "Saved to History" || await savedCount() !== 1) problems.push(`${scheme}: Save did not save`);
+      await shot(page, `20-read-saved-${scheme}.png`);
+      // A new part makes the read unsaved again; Done offers Save and close.
+      await page.locator("#read-add-more").click();
+      await page.locator("#read-back").waitFor();
+      await capture();
+      if (await page.locator("#read-save").isDisabled()) problems.push(`${scheme}: Save stayed disabled after Add more`);
+      await page.locator("#read-done").click();
+      if (await page.locator("#read-save-close").isHidden() || await page.locator("#read-save-close").textContent() !== "Save and close") problems.push(`${scheme}: Done confirmation lacks Save and close`);
+      await page.locator("#read-save-close").click();
+      if (await page.locator("#read-result[open]").count() || await savedCount() !== 2) problems.push(`${scheme}: Save and close`);
+      await page.locator("#camera:not([hidden])").waitFor();
+      // History merges both stores newest first.
+      await page.locator("#ctrl-history").click();
+      await page.locator("#history[open]").waitFor();
+      const expected = await page.evaluate(() => [
+        ...JSON.parse(localStorage.getItem("read-history-v1")).map((read) => ({ time: read.time, text: read.title, read: 1 })),
+        ...JSON.parse(localStorage.getItem("scan-history-v1")).map((scan) => ({ time: scan.time, text: scan.value, read: 0 })),
+      ].sort((a, b) => b.time - a.time || b.read - a.read).map((row) => row.text));
+      if (JSON.stringify(await page.locator("#history-list .row-value").allTextContents()) !== JSON.stringify(expected)) problems.push(`${scheme}: History is not merged by time`);
+      const scanTotal = await page.evaluate(() => JSON.parse(localStorage.getItem("scan-history-v1")).length);
+      if (await page.locator("#history-count").textContent() !== `${scanTotal} scans, 2 saved reads on this device`) problems.push(`${scheme}: mixed History count`);
+      if (await page.locator("#history-list [data-read-id]").count() !== 2 || await page.locator("#read-row-hint").textContent() !== "Opens the text" || await page.locator("#history-list [data-read-id] .row-tag").first().textContent() !== "Read") problems.push(`${scheme}: Read rows`);
+      await shot(page, `21-history-mixed-${scheme}.png`);
+      // Reopen, then Delete with its confirmation.
+      await page.locator("#history-list [data-read-id]").first().click();
+      await page.locator("#read-result[open]").waitFor();
+      if (!await page.locator("#read-delete").isVisible() || await page.locator("#read-save").isVisible() || await page.locator("#read-add-more").isVisible() || await page.locator("#read-result-title").textContent() !== "DIRECTIONS" || !(await page.locator("#read-result-text").textContent()).includes("Open the pack")) problems.push(`${scheme}: saved read did not reopen`);
+      await page.locator("#read-done").click();
+      if (await page.locator("#read-result[open]").count() || !await page.locator("#history[open]").count() || !await page.evaluate(() => document.activeElement?.dataset.readId)) problems.push(`${scheme}: Done from a saved read did not return to its row`);
+      await page.locator("#history-list [data-read-id]").first().click();
+      await page.locator("#read-delete").click();
+      if (await page.locator("#read-confirm-text").textContent() !== "Delete this read? This can't be undone." || await page.locator("#read-save-close").isVisible() || !await page.locator("#read-keep:focus").count()) problems.push(`${scheme}: Delete confirmation`);
+      await shot(page, `22-read-delete-confirm-${scheme}.png`);
+      await page.locator("#read-keep").click();
+      if (!await page.locator("#read-delete:focus").count() || await savedCount() !== 2) problems.push(`${scheme}: Delete Cancel`);
+      await page.locator("#read-delete").click();
+      await page.locator("#read-discard").click();
+      if (await page.locator("#read-result[open]").count() || await savedCount() !== 1 || await page.locator("#history-list [data-read-id]").count() !== 1) problems.push(`${scheme}: Delete did not remove the read`);
+      await page.waitForFunction(() => document.querySelector("#history-live").textContent === "Read deleted.", null, { timeout: 2000 })
+        .catch(() => problems.push(`${scheme}: Delete not announced`));
+      // Clear all names both counts; a refused removal is reported, not hidden.
+      await page.locator("#btn-clear-all").click();
+      if (await page.locator("#confirm-text").textContent() !== `Clear all ${scanTotal} scans and 1 saved read? This can't be undone.`) problems.push(`${scheme}: mixed Clear all question`);
+      await shot(page, `23-history-clear-mixed-${scheme}.png`);
+      await failStore(true);
+      await page.locator("#btn-confirm-clear").click();
+      if (await page.locator("#confirm-text").textContent() !== "Couldn't clear history. Try again." || await savedCount() !== 1 || await page.locator("#history-list [data-read-id]").count() !== 1) problems.push(`${scheme}: Clear all failure not honest`);
+      await failStore(false);
+      await page.locator("#btn-confirm-clear").click();
+      if (await savedCount() !== 0 || await page.evaluate(() => localStorage.getItem("scan-history-v1")) !== null || await page.locator("#history-empty").isHidden()) problems.push(`${scheme}: Clear all did not clear both stores`);
+      await closeContext(context);
+    }
     {
       const { context, page } = await newPage(blankCamera, scheme, { device: iphone });
       await startCamera(page);
@@ -1087,5 +1166,5 @@ if (problems.length) {
   console.error("Problems:\n" + problems.join("\n"));
   process.exitCode = 1;
 } else {
-  console.log("Screens: passed, including Read capture, Add more, Done confirmation, dark hint, cancel, blank failure, and Barcode/Text checks");
+  console.log("Screens: passed, including Read capture, Add more, Done confirmation, saved reads and mixed History, dark hint, cancel, blank failure, and Barcode/Text checks");
 }

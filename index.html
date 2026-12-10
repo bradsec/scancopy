@@ -172,7 +172,7 @@
         <main id="read-result-scroll" class="reader-scroll">
           <div id="read-result-text" class="read-result-text"></div>
           <p id="read-safety" class="reader-safety"></p>
-          <div class="reader-end-actions">
+          <div id="read-end-actions" class="reader-end-actions">
             <button id="read-add-more" class="btn btn-secondary" type="button"></button>
             <button id="read-retake-part" class="btn btn-secondary" type="button"></button>
           </div>
@@ -188,11 +188,14 @@
           </div>
           <div id="read-actions" class="reader-actions">
             <button id="read-copy" class="btn btn-secondary" type="button"></button>
+            <button id="read-save" class="btn btn-secondary" type="button"></button>
+            <button id="read-delete" class="btn btn-secondary btn-destructive" type="button" hidden></button>
             <button id="read-done" class="btn btn-primary" type="button"></button>
           </div>
           <div id="read-confirm" class="reader-confirm" hidden>
             <p id="read-confirm-text" class="confirm-text"></p>
             <div class="reader-actions">
+              <button id="read-save-close" class="btn btn-primary" type="button"></button>
               <button id="read-keep" class="btn btn-secondary" type="button"></button>
               <button id="read-discard" class="btn btn-danger-fill" type="button"></button>
             </div>
@@ -234,6 +237,7 @@
       <dialog id="history" class="panel" aria-labelledby="history-title">
         <div id="history-live" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
         <span id="row-hint" class="visually-hidden"></span>
+        <span id="read-row-hint" class="visually-hidden"></span>
         <div class="panel-head">
           <h2 id="history-title" class="heading" tabindex="-1"></h2>
           <p id="history-count" class="small muted"></p>

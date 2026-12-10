@@ -57,7 +57,8 @@ export const S = {
   },
   CTRL_ZOOM_LABEL: (level: string) => `${level}x`,
   CTRL_ZOOM_ARIA: (level: string) => `${level}x, reset zoom`,
-  CTRL_HISTORY_ARIA: (count: number) => `History, ${count} ${count === 1 ? "scan" : "scans"}`,
+  CTRL_HISTORY_ARIA: (count: number, reads = 0) =>
+    `History, ${count} ${count === 1 ? "scan" : "scans"}${reads ? `, ${reads} ${reads === 1 ? "saved read" : "saved reads"}` : ""}`,
 
   // Barcode type lock and code chooser, from
   // docs/product-interface/22-code-choice-design.md.
@@ -104,7 +105,15 @@ export const S = {
   HISTORY_TITLE: "History",
   HISTORY_COUNT: (count: number) =>
     count === 1 ? "1 scan on this device" : `${count} scans on this device`,
+  HISTORY_COUNT_MIXED: (scans: number, reads: number) =>
+    reads === 0
+      ? S.HISTORY_COUNT(scans)
+      : `${scans} ${scans === 1 ? "scan" : "scans"}, ${reads} ${reads === 1 ? "saved read" : "saved reads"} on this device`,
   HISTORY_ROW_HINT: "Copies the value",
+  HISTORY_READ_TAG: "Read",
+  HISTORY_READ_HINT: "Opens the text",
+  HISTORY_READ_META: (time: string, parts: number, unclear: number, truncated: boolean) =>
+    [time, parts > 1 ? `${parts} parts` : "", unclear ? `${unclear} unclear` : "", truncated ? "truncated" : ""].filter(Boolean).join(" \u00b7 "),
   HISTORY_ROW_COPIED: "Copied",
   HISTORY_ROW_FAILED: "Couldn't copy",
   // Not in the 01 strings table (added in fix round 1, audit A03); needs
@@ -119,10 +128,15 @@ export const S = {
     count === 1
       ? "Clear 1 scan? This can't be undone."
       : `Clear all ${count} scans? This can't be undone.`,
+  CONFIRM_CLEAR_MIXED: (scans: number, reads: number) => {
+    if (reads === 0) return S.CONFIRM_CLEAR(scans);
+    if (scans === 0) return reads === 1 ? "Clear 1 saved read? This can't be undone." : `Clear all ${reads} saved reads? This can't be undone.`;
+    return `Clear all ${scans} ${scans === 1 ? "scan" : "scans"} and ${reads} ${reads === 1 ? "saved read" : "saved reads"}? This can't be undone.`;
+  },
   BTN_CANCEL: "Cancel",
   BTN_CLEAR: "Clear",
   HISTORY_EMPTY_TITLE: "No scans yet.",
-  HISTORY_EMPTY_BODY: "Your scans show up here, newest first. They stay on this device.",
+  HISTORY_EMPTY_BODY: "Your scans show up here, newest first. They stay on this device. Saved reads show up here too.",
   HISTORY_OFF_TITLE: "History is off.",
   HISTORY_OFF_BODY:
     "This browser is blocking storage, so scans can't be saved. Scanning and copying still work.",
@@ -193,6 +207,16 @@ export const S = {
   READ_CONFIRM_CLOSE: "Close without saving? This read will be lost.",
   READ_DISCARD: "Discard",
   READ_KEEP_READING: "Keep reading",
+  READ_SAVE: "Save",
+  READ_SAVED: "Saved",
+  READ_SAVE_CLOSE: "Save and close",
+  READ_SAVED_STATUS: "Saved to History",
+  READ_SAVE_FAILED: "Couldn't save. Storage on this device is full or turned off.",
+  READ_TRUNCATED: "This read was too long to save in full. The end is missing.",
+  READ_DELETE: "Delete",
+  READ_CONFIRM_DELETE: "Delete this read? This can't be undone.",
+  READ_DELETED: "Read deleted.",
+  READ_DELETE_FAILED: "Couldn't delete this read. Try again.",
   READ_ALOUD: "Read aloud",
   READ_PAUSE: "Pause",
   READ_RESUME: "Resume",

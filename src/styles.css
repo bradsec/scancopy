@@ -854,6 +854,20 @@ dialog.closing::backdrop {
 .text-tag {
   background: var(--accent-tint);
 }
+.row-title {
+  font-family: inherit;
+  font-variant-numeric: normal;
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+.row-preview {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  color: var(--text-muted);
+}
 
 .row-meta[data-state="copied"] {
   color: var(--success);
@@ -1104,6 +1118,8 @@ dialog.closing::backdrop {
 .reader-end-actions .btn { flex: 1 1 10rem; min-height: 48px; }
 .reader-confirm { max-width: 40em; margin: 0 auto; }
 .reader-confirm .confirm-text { margin: 0 0 var(--space-2); }
+.reader-confirm .reader-actions { flex-wrap: wrap; }
+.reader-confirm .reader-actions .btn { flex: 1 1 8rem; }
 .read-result-text p, .read-result-text ol { margin: 0 0 .75em; }
 .read-result-text ol { padding-left: 1.7em; }
 .read-result-text li { padding-left: .2em; }

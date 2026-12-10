@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ReadHistory, readText } from "../src/read-history.ts";
+import { ReadHistory, mergeHistory, readPreview, readText, type SavedRead } from "../src/read-history.ts";
+import { S } from "../src/strings.ts";
 import type { ReadDocument } from "../src/read-structure.ts";
 
 const document = (): ReadDocument => ({ parts: [{ number: 1, blocks: [
@@ -108,4 +109,34 @@ test("saved reads need no nutrition fields and recount unclear words on load", (
   assert.equal(entries.length, 1);
   assert.equal(entries[0].document.unclearWords, 1);
   assert.deepEqual(Object.keys(entries[0].document).sort(), ["parts", "unclearWords"]);
+});
+
+const saved = (id: string, time: number): SavedRead => ({ id, time, title: id, document: document(), truncated: false });
+
+test("History merges scans and saved reads newest first, reads first on a tie", () => {
+  const merged = mergeHistory(
+    [{ value: "a", format: "ean_13", time: 30 }, { value: "b", format: "qr_code", time: 10 }],
+    [saved("r1", 20), saved("r2", 10)],
+  );
+  assert.deepEqual(merged.map((row) => row.kind === "scan" ? row.entry.value : row.entry.id), ["a", "r1", "r2", "b"]);
+  assert.deepEqual(mergeHistory([], []), []);
+});
+
+test("counts and the Clear all question name both stores", () => {
+  assert.equal(S.HISTORY_COUNT_MIXED(12, 0), "12 scans on this device");
+  assert.equal(S.HISTORY_COUNT_MIXED(1, 1), "1 scan, 1 saved read on this device");
+  assert.equal(S.HISTORY_COUNT_MIXED(0, 3), "0 scans, 3 saved reads on this device");
+  assert.equal(S.CONFIRM_CLEAR_MIXED(12, 0), "Clear all 12 scans? This can't be undone.");
+  assert.equal(S.CONFIRM_CLEAR_MIXED(12, 3), "Clear all 12 scans and 3 saved reads? This can't be undone.");
+  assert.equal(S.CONFIRM_CLEAR_MIXED(0, 1), "Clear 1 saved read? This can't be undone.");
+  assert.equal(S.CTRL_HISTORY_ARIA(2, 1), "History, 2 scans, 1 saved read");
+  assert.equal(S.CTRL_HISTORY_ARIA(1, 0), "History, 1 scan");
+});
+
+test("Read row meta omits zero counts and flags truncation; preview skips the title", () => {
+  assert.equal(S.HISTORY_READ_META("Today 14:02", 2, 3, false), "Today 14:02 · 2 parts · 3 unclear");
+  assert.equal(S.HISTORY_READ_META("Today 14:02", 1, 0, true), "Today 14:02 · truncated");
+  assert.equal(readPreview(saved("Directions", 1)), "Keep cool. 2. Shake well");
+  const long = { ...saved("Title", 1), document: { parts: [{ number: 1, blocks: [{ kind: "paragraph" as const, text: "x".repeat(200), words: [] }] }], unclearWords: 0 } };
+  assert.equal(readPreview(long).length, 80);
 });

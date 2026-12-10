@@ -6,12 +6,12 @@ import { getDetectorFactory, type Detection, type Detector, type DetectorFactory
 import { codesInArea, coverTransform, placeMarkers, visibleMediaArea, type Box, type Point } from "./code-choice.ts";
 import { CODE_TYPE_KEY, formatsFor, nextCodeType, readCodeType, type CodeType } from "./code-type.ts";
 import { nextScanArea, readScanAreas, SCAN_AREA_KEY, type ScanAreas } from "./scan-area.ts";
-import { ScanHistory, formatScanTime } from "./history.ts";
+import { ScanHistory, formatScanTime, type HistoryEntry } from "./history.ts";
 import { TextReader } from "./ocr.ts";
 import { readGuideCrop, cropReadStill } from "./read-crop.ts";
 import { buildReadDocument, pageLines, structurePage, type MarkedWord, type ReadDocument, type ReadPart } from "./read-structure.ts";
 import { assessFrame, assessRead, type FrameHint } from "./read-quality.ts";
-import { readText } from "./read-history.ts";
+import { ReadHistory, mergeHistory, readPreview, readText, type SavedRead } from "./read-history.ts";
 import { sentenceChunks, speechUnits } from "./read-sentences.ts";
 import { ReadSpeech, type SpeechEngine, type SpeechState } from "./speech.ts";
 import { PatternStore } from "./pattern-store.ts";
@@ -163,6 +163,11 @@ const el = {
   readConfirm: $("read-confirm"),
   readConfirmText: $("read-confirm-text"),
   readKeep: $<HTMLButtonElement>("read-keep"),
+  readSave: $<HTMLButtonElement>("read-save"),
+  readDelete: $<HTMLButtonElement>("read-delete"),
+  readSaveClose: $<HTMLButtonElement>("read-save-close"),
+  readEndActions: $("read-end-actions"),
+  readRowHint: $("read-row-hint"),
   readDiscard: $<HTMLButtonElement>("read-discard"),
   resultPattern: $("result-pattern"),
   patterns: $<HTMLDialogElement>("patterns"),
@@ -208,6 +213,7 @@ const el = {
 
 const camera = new Camera(el.video);
 const scans = new ScanHistory();
+const reads = new ReadHistory();
 const frameContext = el.frame.getContext("2d", { alpha: false, willReadFrequently: true });
 
 const ua = navigator.userAgent;
@@ -269,6 +275,12 @@ let readParts: ReadPart[] = [];
 let readPartLines: string[][] = [];
 // The camera is taking the next part of readParts (Add more or Retake part n).
 let addingPart = false;
+// readParts as last saved; arrays are replaced on change, so identity means
+// the reader shows exactly what is in History. Save is on demand only (U3).
+let readSavedParts: ReadPart[] | null = null;
+// A saved read opened from History: no photo, Delete in place of Save.
+let readOpened: SavedRead | null = null;
+let readConfirmKind: "close" | "delete" = "close";
 const READ_HINT_INTERVAL_MS = 300;
 const READ_HINT_ANNOUNCE_MS = 4000;
 const READ_HINT_WIDTH = 320;
@@ -413,8 +425,8 @@ async function closeDialog(dialog: HTMLDialogElement): Promise<void> {
 }
 
 function updateHistoryEntryPoints(): void {
-  el.ctrlHistory.setAttribute("aria-label", S.CTRL_HISTORY_ARIA(scans.count));
-  el.messageHistory.hidden = !(scans.available && scans.count > 0);
+  el.ctrlHistory.setAttribute("aria-label", S.CTRL_HISTORY_ARIA(scans.count, reads.entries.length));
+  el.messageHistory.hidden = !(scans.available && scans.count + reads.entries.length > 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -1246,37 +1258,64 @@ function openHistory(origin: "camera" | "message"): void {
 }
 
 function renderHistory(): void {
-  const count = scans.count;
-  el.historyCount.textContent = S.HISTORY_COUNT(count);
+  const count = scans.count + reads.entries.length;
+  el.historyCount.textContent = S.HISTORY_COUNT_MIXED(scans.count, reads.entries.length);
   el.historyCount.hidden = !scans.available || count === 0;
   el.historyOff.hidden = scans.available;
   el.historyEmpty.hidden = !scans.available || count > 0;
   el.historyList.hidden = !scans.available || count === 0;
   el.btnClearAll.hidden = !scans.available || count === 0;
 
-  const rows = scans.entries.map((entry) => {
-    const item = document.createElement("li");
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "row";
-    button.setAttribute("aria-describedby", "row-hint");
-    const valueEl = document.createElement("span");
-    valueEl.className = "row-value";
-    valueEl.textContent = entry.value;
-    const meta = document.createElement("span");
-    meta.className = "row-meta";
-    const time = formatScanTime(entry.time);
-    const metaText = entry.format === "text" && entry.pattern ? S.HISTORY_TEXT_DETAIL(entry.pattern, time) : time;
-    meta.textContent = metaText;
-    const tag = document.createElement("span");
-    tag.className = entry.format === "text" ? "format-tag row-tag text-tag" : "format-tag row-tag";
-    tag.textContent = formatName(entry.format);
-    button.append(tag, valueEl, meta);
-    button.addEventListener("click", () => void copyRow(button, meta, entry.value, metaText));
-    item.append(button);
-    return item;
-  });
+  const rows = mergeHistory(scans.entries, reads.entries).map((row) => row.kind === "read" ? readRow(row.entry) : scanRow(row.entry));
   el.historyList.replaceChildren(...rows);
+}
+
+function readRow(entry: SavedRead): HTMLLIElement {
+  const item = document.createElement("li");
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "row";
+  button.dataset.readId = entry.id;
+  button.setAttribute("aria-describedby", "read-row-hint");
+  const tag = document.createElement("span");
+  tag.className = "format-tag row-tag text-tag";
+  tag.textContent = S.HISTORY_READ_TAG;
+  const title = document.createElement("span");
+  title.className = "row-value row-title";
+  title.textContent = entry.title;
+  const preview = document.createElement("span");
+  preview.className = "row-preview";
+  preview.textContent = readPreview(entry);
+  const meta = document.createElement("span");
+  meta.className = "row-meta";
+  meta.textContent = S.HISTORY_READ_META(formatScanTime(entry.time), entry.document.parts.length, entry.document.unclearWords, entry.truncated);
+  button.append(tag, title, ...(preview.textContent ? [preview] : []), meta);
+  button.addEventListener("click", () => openSavedRead(entry));
+  item.append(button);
+  return item;
+}
+
+function scanRow(entry: HistoryEntry): HTMLLIElement {
+  const item = document.createElement("li");
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "row";
+  button.setAttribute("aria-describedby", "row-hint");
+  const valueEl = document.createElement("span");
+  valueEl.className = "row-value";
+  valueEl.textContent = entry.value;
+  const meta = document.createElement("span");
+  meta.className = "row-meta";
+  const time = formatScanTime(entry.time);
+  const metaText = entry.format === "text" && entry.pattern ? S.HISTORY_TEXT_DETAIL(entry.pattern, time) : time;
+  meta.textContent = metaText;
+  const tag = document.createElement("span");
+  tag.className = entry.format === "text" ? "format-tag row-tag text-tag" : "format-tag row-tag";
+  tag.textContent = formatName(entry.format);
+  button.append(tag, valueEl, meta);
+  button.addEventListener("click", () => void copyRow(button, meta, entry.value, metaText));
+  item.append(button);
+  return item;
 }
 
 function statusIcon(href: string): SVGSVGElement {
@@ -1329,11 +1368,12 @@ function showHistoryActions(): void {
 }
 
 el.btnClearAll.addEventListener("click", () => {
-  el.confirmText.textContent = S.CONFIRM_CLEAR(scans.count);
+  const question = S.CONFIRM_CLEAR_MIXED(scans.count, reads.entries.length);
+  el.confirmText.textContent = question;
   el.historyActions.hidden = true;
   el.historyConfirm.hidden = false;
   el.btnCancelClear.focus();
-  announce(S.CONFIRM_CLEAR(scans.count));
+  announce(question);
 });
 
 el.btnCancelClear.addEventListener("click", () => {
@@ -1342,7 +1382,13 @@ el.btnCancelClear.addEventListener("click", () => {
 });
 
 el.btnConfirmClear.addEventListener("click", () => {
-  if (!scans.clear()) {
+  // Both stores are tried; if either refuses, the list shows what remains and
+  // the bar says the clear failed (U7).
+  const scansCleared = scans.clear();
+  const readsCleared = !reads.available || reads.clear();
+  if (!scansCleared || !readsCleared) {
+    renderHistory();
+    updateHistoryEntryPoints();
     // Storage refused the removal: say so in the confirm bar, keep the list,
     // and leave Clear in place to retry.
     el.confirmText.textContent = S.CLEAR_FAILED;
@@ -1381,7 +1427,11 @@ el.history.addEventListener("cancel", (event) => {
   requestCloseHistory();
 });
 window.addEventListener("popstate", () => {
-  if (el.history.open) void finishCloseHistory();
+  if (el.history.open) {
+    // A back gesture over a saved read leaves History too; close both.
+    if (readOpened) closeSavedRead();
+    void finishCloseHistory();
+  }
   else if (el.patterns.open) void finishClosePatterns();
 });
 
@@ -2004,20 +2054,97 @@ async function processRead(still: HTMLCanvasElement, token: number): Promise<voi
 
 // Shows readParts in the reader with the camera stopped behind it.
 function openReader(): void {
-  readDocument = buildReadDocument(readParts);
-  renderReadDocument(readDocument);
+  readOpened = null;
+  stopReadHints();
+  camera.stop();
+  el.camera.hidden = true;
+  showReader(buildReadDocument(readParts));
+}
+
+function showReader(readDoc: ReadDocument): void {
+  readDocument = readDoc;
+  renderReadDocument(readDoc);
+  el.readResultTitle.textContent = readOpened ? readOpened.title : S.READ_RESULT_TITLE;
   el.readSpeechStatus.textContent = "";
   updateReadSize();
-  el.readCopyStatus.textContent = "";
+  el.readCopyStatus.textContent = readOpened?.truncated ? S.READ_TRUNCATED : "";
   el.readCopyFallback.hidden = true;
   el.readConfirm.hidden = true;
   el.readActions.hidden = false;
   el.readRetakePart.textContent = readParts.length > 1 ? S.READ_RETAKE_PART(readParts.length) : S.READ_RETAKE;
-  stopReadHints();
-  camera.stop();
-  el.camera.hidden = true;
+  renderSaveState();
   el.readResult.showModal();
   el.readResultTitle.focus();
+}
+
+function renderSaveState(): void {
+  const saved = !readOpened && readSavedParts === readParts;
+  el.readSave.hidden = readOpened !== null;
+  el.readSave.disabled = saved;
+  el.readSave.textContent = saved ? S.READ_SAVED : S.READ_SAVE;
+  el.readDelete.hidden = readOpened === null;
+  // A saved read has no photo or camera context to add to.
+  el.readEndActions.hidden = readOpened !== null;
+}
+
+// Saves the capture shown in the reader. Reports failure honestly and returns
+// whether the read is now in History.
+function saveRead(): boolean {
+  if (!readDocument || readOpened) return false;
+  const result = reads.save(readDocument);
+  if (!result.ok) {
+    el.readCopyStatus.textContent = S.READ_SAVE_FAILED;
+    announce(S.READ_SAVE_FAILED);
+    return false;
+  }
+  readSavedParts = readParts;
+  renderSaveState();
+  updateHistoryEntryPoints();
+  const status = result.entry?.truncated ? `${S.READ_SAVED_STATUS}. ${S.READ_TRUNCATED}` : S.READ_SAVED_STATUS;
+  el.readCopyStatus.textContent = status;
+  announce(status);
+  return true;
+}
+
+// Opens a saved read over the History panel; Done returns to History.
+function openSavedRead(entry: SavedRead): void {
+  readOpened = entry;
+  showReader(entry.document);
+}
+
+function closeSavedRead(deleted = false): void {
+  const id = readOpened?.id;
+  if (speechState === "speaking" || speechState === "paused") announce(S.READ_STOPPED);
+  speech?.stop();
+  readOpened = null;
+  readDocument = null;
+  el.readResult.close();
+  renderHistory();
+  updateHistoryEntryPoints();
+  const row = id && !deleted ? el.historyList.querySelector<HTMLElement>(`[data-read-id="${CSS.escape(id)}"]`) : null;
+  (row ?? el.historyTitle).focus();
+  if (deleted) announce(S.READ_DELETED);
+}
+
+function showReadConfirm(kind: "close" | "delete"): void {
+  readConfirmKind = kind;
+  const question = kind === "close" ? S.READ_CONFIRM_CLOSE : S.READ_CONFIRM_DELETE;
+  el.readConfirmText.textContent = question;
+  el.readSaveClose.hidden = kind !== "close";
+  el.readKeep.textContent = kind === "close" ? S.READ_KEEP_READING : S.BTN_CANCEL;
+  el.readDiscard.textContent = kind === "close" ? S.READ_DISCARD : S.READ_DELETE;
+  el.readActions.hidden = true;
+  el.readConfirm.hidden = false;
+  el.readKeep.focus();
+  announce(question);
+}
+
+function discardRead(): void {
+  readParts = [];
+  readPartLines = [];
+  readSavedParts = null;
+  addingPart = false;
+  readerToCamera();
 }
 
 // Leaves the reader for the camera. Speech stops first, then the camera
@@ -2124,27 +2251,37 @@ el.readRetake.addEventListener("click", () => {
 // the frozen frame and the old still are dropped.
 el.readFailure.addEventListener("cancel", (event) => { event.preventDefault(); el.readRetake.click(); });
 el.readDone.addEventListener("click", () => {
-  // Until Save exists (T14), a read of 2 or more parts is always unsaved.
-  if (readParts.length >= 2) {
-    el.readConfirmText.textContent = S.READ_CONFIRM_CLOSE;
-    el.readActions.hidden = true;
-    el.readConfirm.hidden = false;
+  if (readOpened) closeSavedRead();
+  else if (readParts.length >= 2 && readSavedParts !== readParts) showReadConfirm("close");
+  else discardRead();
+});
+el.readSave.addEventListener("click", () => {
+  if (saveRead()) el.readDone.focus();
+});
+el.readDelete.addEventListener("click", () => showReadConfirm("delete"));
+el.readSaveClose.addEventListener("click", () => {
+  if (saveRead()) discardRead();
+  else {
+    el.readConfirmText.textContent = S.READ_SAVE_FAILED;
     el.readKeep.focus();
-    announce(S.READ_CONFIRM_CLOSE);
-    return;
   }
-  el.readDiscard.click();
 });
 el.readDiscard.addEventListener("click", () => {
-  readParts = [];
-  readPartLines = [];
-  addingPart = false;
-  readerToCamera();
+  if (readConfirmKind === "close") {
+    discardRead();
+    return;
+  }
+  if (readOpened && reads.delete(readOpened.id)) closeSavedRead(true);
+  else {
+    el.readConfirmText.textContent = S.READ_DELETE_FAILED;
+    announce(S.READ_DELETE_FAILED);
+    el.readKeep.focus();
+  }
 });
 el.readKeep.addEventListener("click", () => {
   el.readConfirm.hidden = true;
   el.readActions.hidden = false;
-  el.readDone.focus();
+  (readConfirmKind === "delete" ? el.readDelete : el.readDone).focus();
 });
 el.readAddMore.addEventListener("click", () => {
   addingPart = true;
@@ -2522,6 +2659,10 @@ function fillStaticText(): void {
   el.readAddMore.textContent = S.READ_ADD_MORE;
   el.readKeep.textContent = S.READ_KEEP_READING;
   el.readDiscard.textContent = S.READ_DISCARD;
+  el.readSave.textContent = S.READ_SAVE;
+  el.readDelete.textContent = S.READ_DELETE;
+  el.readSaveClose.textContent = S.READ_SAVE_CLOSE;
+  el.readRowHint.textContent = S.HISTORY_READ_HINT;
   el.readNote.textContent = S.READ_STAGE_NOTE;
   el.readCancel.textContent = S.READ_CANCEL;
   el.readFailureTitle.textContent = S.READ_FAIL_TITLE;

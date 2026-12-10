@@ -491,3 +491,82 @@ exit=0
 - The "too small" and "unclear" failure sheets in a browser: covered by unit tests only.
 - A screens run of an Add more photo whose leading lines repeat the previous part: the fake clip is static, so its Part 2 repeats Part 1 in full and is kept whole by design. Join trimming is unit-tested only.
 - Hint announcements with VoiceOver and TalkBack, and the hint loop's cost on older phones.
+
+# T14: Saved reads in the merged History
+
+## Spec read and assumptions
+
+Building: on-demand saved reads in the existing History for Read mode users. Done means Save stores the text and never the photo; History merges scans and reads by time, and a Read row reopens the reader with Delete; Clear all clears both stores honestly; and Done offers Save for 2 or more unsaved parts.
+
+- Git remains with the lead (T10 is committed as badd21b). No branch, commit, stash, reset or push was used.
+- A saved read opens over the open History panel; Done returns to History and focuses its row. It has no photo and no camera context, so Add more and Retake are hidden and Delete replaces Save (U2, U4).
+- "Saved" means the reader shows exactly what was saved: Add more or Retake part n makes the read unsaved again, so Save is enabled again. The earlier entry stays in History as it was.
+- The Done confirmation for 2 or more unsaved parts offers Save and close (primary), Keep reading, and Discard. The brief makes Save the primary option; the design's "Close" is "Discard" since T10. Focus starts on Keep reading, the safe option.
+- Read rows show the title, a one-line preview (the text after the title, at most 80 characters) and the meta line `time · n parts · n unclear · truncated`, with zero counts and single parts omitted.
+- Delete confirmation reuses the reader confirm bar: `Delete this read? This can't be undone.` with Cancel and Delete.
+- Save failure text is new, because the design points to an "existing storage message" that only mentions scans: `Couldn't save. Storage on this device is full or turned off.`
+
+## Spec coverage
+
+| Requirement | Files | Test |
+|---|---|---|
+| Save in the dock, then Saved and disabled; honest failure | `index.html`, `src/main.ts` (`saveRead`, `renderSaveState`), `src/strings.ts` | screens: no entry after capture (no autosave); forced storage failure shows the message and leaves Save enabled; Save then Saved, disabled, "Saved to History", 1 stored entry |
+| History merges both stores by time; Read rows open the reader, scan rows still copy | `src/read-history.ts` (`mergeHistory`, `readPreview`), `src/main.ts` (`renderHistory`, `readRow`, `scanRow`) | `tests/read-history.test.ts` merge order and tie rule; screens: DOM order equals both stores sorted by time, Read tag, row hint "Opens the text" |
+| Counts and empty state cover both | `src/strings.ts` (`HISTORY_COUNT_MIXED`, `CTRL_HISTORY_ARIA`, `HISTORY_EMPTY_BODY`), `src/main.ts` (`updateHistoryEntryPoints`) | `tests/read-history.test.ts` count strings; screens: "6 scans, 2 saved reads on this device" |
+| Opened from History: Delete instead of Save, with confirmation | `src/main.ts` (`openSavedRead`, `closeSavedRead`, `showReadConfirm`) | screens: saved title as h1, text present, Delete shown and Save and Add more hidden; Done returns focus to the row; Cancel keeps the entry; Delete removes it and announces "Read deleted." |
+| Clear all clears both and reports failure honestly | `src/main.ts` (Clear all handlers), `src/strings.ts` (`CONFIRM_CLEAR_MIXED`) | unit test for the question; screens: question names both counts; a refused read-store removal shows "Couldn't clear history. Try again." and keeps the read row; the retry empties both keys and shows the empty state |
+| Done confirmation gains Save | `index.html`, `src/main.ts` | screens: after Add more, Done shows Save and close; it saves the 2-part read and closes |
+| Barcode, Text, chooser, zoom, capture, Add more, read aloud intact | `src/main.ts` | Existing screens checks pass unchanged, including the T10 Discard path |
+
+## Design decisions
+
+- HIGH | Reuse: `ReadHistory` from T4 as is (cap, 32 KB truncation, storage failure results) and the existing History row, tag and confirm-bar styles. `formatScanTime` formats Read rows too.
+- HIGH | `mergeHistory` is pure and exists only for the view; storage keys stay separate (D7), and `scan-history-v1` is unchanged.
+- HIGH | Save state compares the identity of the `readParts` array, so no separate dirty flag is needed.
+- MED | Clear all tries both stores, then re-renders whatever remains before showing the failure, so the list never claims a clear that a reload would undo.
+- MED | A back gesture with a saved read open closes the reader and History together. Going back to History alone would need a second history-stack entry.
+- `renderHistory` was split into `scanRow` and `readRow`. The scan row code is unchanged apart from re-indentation.
+
+## Self-review
+
+- R1 | LOW | src/main.ts closeSavedRead | Done from a saved read did not stop speech the way the capture paths do | now stops speech and announces "Reading stopped" like `readerToCamera`.
+- No other findings.
+
+## Verification evidence
+
+```text
+rtk npm test
+# tests 111
+# pass 111
+# fail 0
+```
+
+```text
+rtk npm run build
+✓ built in 102ms
+```
+
+```text
+PLAYWRIGHT_MODULE=... node scripts/screens.mjs
+Screens: passed, including Read capture, Add more, Done confirmation, saved reads and mixed History, dark hint, cancel, blank failure, and Barcode/Text checks
+exit=0
+```
+
+- The new unit tests failed before the change because the `mergeHistory` export was missing.
+- `rtk git diff --check`: exit 0.
+- New screenshots: `20-read-saved`, `21-history-mixed`, `22-read-delete-confirm` and `23-history-clear-mixed`, in light and dark.
+
+## Out of scope and adjacent notes
+
+- Share (`navigator.share`) and the dock icons from design section 3.4.6 are not built. The dock remains Copy, Save or Delete, and Done.
+- The SUSPECTED inert live region during the Read processing and failure sheets (T10 note) still applies.
+
+## Docs
+
+- README: the History bullet covers saved reads and Clear all; the Read mode paragraph covers Save, the Done choices and Delete; the privacy line names saved reads in `localStorage`. No changelog exists.
+
+### Unverified
+
+- Real-device storage quota behaviour (iOS Safari private mode, a full quota). The failure paths were forced by patching `Storage.prototype` in the browser test.
+- The truncated-save path (`READ_TRUNCATED` status and the "truncated" meta) in a browser. The truncation logic is unit-tested in T4; the UI wording was reviewed in source only.
+- VoiceOver and TalkBack with the reader open over History, and the back gesture closing both.

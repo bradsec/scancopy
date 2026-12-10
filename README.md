@@ -12,7 +12,7 @@ Tap Start camera. Barcode and Text modes copy a recognized value to the clipboar
 
 - **Barcode / Text / Read**: switch between scanning a code, matching a text pattern, and reading a photographed page. The last mode is remembered.
 - **Light**: turns the torch on or off, when the camera supports it.
-- **History**: the last 50 scans on this device. Tap a row to copy it again, or use Clear all.
+- **History**: the last 50 scans and up to 20 saved reads on this device, newest first. Tap a scan row to copy it again, or a Read row to open the saved text. Clear all removes both.
 - **Area** (Barcode and Text): cycles the scan guide height through 1/1, 2/3, 1/2, and 1/4 of its width. Each mode remembers its own size. Use a small area to pick one code out of a tightly packed list.
 - **Type** (Barcode mode): cycles All, Barcode, and QR. Barcode reads linear barcodes only, QR reads QR codes only, and All reads every format. The choice is remembered, and the status pill names an active lock.
 - **Pattern** (Text mode): choose what text to look for.
@@ -31,7 +31,7 @@ Reads printed text inside the guide (1/4 height by default) and copies the value
 
 ### Read mode
 
-Frame printed text in the guide and tap Take photo. While you aim, the status pill suggests holding steady, tilting away from glare, or adding light; the shutter always works. Read shows processing progress, then opens a large-text reader with headings, paragraphs and printed step numbers. Smaller and Larger offer five remembered text sizes, starting at 24px. Read aloud speaks one sentence at a time and highlights it; Pause, Resume and Stop control playback when speech is available. Copy copies the recognized text; if clipboard access fails, the text is selected for manual copying. Add more takes another photo and appends its text as Part 2, Part 3 and so on, dropping lines at the start that repeat the end of the previous part exactly; Back to text returns without a new photo, and Retake replaces the last part. Done returns to the camera; with 2 or more parts it first asks whether to discard the read. Cancel returns to the camera during processing. If no text is found, the text is too small, or most words are unclear, the failure sheet says which and suggests a fix. If recognition fails, Try again uses the captured photo. Read does not save the text yet.
+Frame printed text in the guide and tap Take photo. While you aim, the status pill suggests holding steady, tilting away from glare, or adding light; the shutter always works. Read shows processing progress, then opens a large-text reader with headings, paragraphs and printed step numbers. Smaller and Larger offer five remembered text sizes, starting at 24px. Read aloud speaks one sentence at a time and highlights it; Pause, Resume and Stop control playback when speech is available. Copy copies the recognized text; if clipboard access fails, the text is selected for manual copying. Add more takes another photo and appends its text as Part 2, Part 3 and so on, dropping lines at the start that repeat the end of the previous part exactly; Back to text returns without a new photo, and Retake replaces the last part. Save keeps the text (never the photo) in History; reads are saved only when you tap Save. Done returns to the camera; with 2 or more unsaved parts it first offers Save and close, Keep reading, or Discard. A read opened from History shows Delete, with a confirmation, in place of Save. Cancel returns to the camera during processing. If no text is found, the text is too small, or most words are unclear, the failure sheet says which and suggests a fix. If recognition fails, Try again uses the captured photo.
 
 Pattern types:
 
@@ -59,7 +59,7 @@ The last pattern and up to 8 recent patterns are saved on the device.
 
 ## Privacy and storage
 
-All decoding and text recognition run in the browser. The app makes no third-party requests; every library and model file is served from this site. History, patterns, and settings live in `localStorage` on the device and are lost if you clear site data. A Content Security Policy in `index.html` restricts the page to its own files.
+All decoding and text recognition run in the browser. The app makes no third-party requests; every library and model file is served from this site. History, saved reads, patterns, and settings live in `localStorage` on the device and are lost if you clear site data. A Content Security Policy in `index.html` restricts the page to its own files.
 
 ## Development
 
