@@ -31,7 +31,7 @@ Reads printed text inside the guide (1/4 height by default) and copies the value
 
 ### Read mode
 
-Frame printed text in the guide and tap Take photo. Read shows processing progress and the recognized text. Cancel returns to the camera. If no text is found, take another photo. If recognition fails, Try again uses the captured photo. Done returns to the camera. Read does not save or copy the text yet.
+Frame printed text in the guide and tap Take photo. Read shows processing progress, then opens a large-text reader with headings, paragraphs and printed step numbers. Smaller and Larger offer five remembered text sizes, starting at 24px. Copy copies the recognized text; if clipboard access fails, the text is selected for manual copying. Done returns to the camera. Cancel returns to the camera during processing. If no text is found, take another photo. If recognition fails, Try again uses the captured photo. Read does not save the text yet.
 
 Pattern types:
 

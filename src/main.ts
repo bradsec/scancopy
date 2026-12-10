@@ -9,7 +9,7 @@ import { nextScanArea, readScanAreas, SCAN_AREA_KEY, type ScanAreas } from "./sc
 import { ScanHistory, formatScanTime } from "./history.ts";
 import { TextReader } from "./ocr.ts";
 import { readGuideCrop, cropReadStill } from "./read-crop.ts";
-import { structurePage } from "./read-structure.ts";
+import { structurePage, type MarkedWord, type ReadDocument } from "./read-structure.ts";
 import { readText } from "./read-history.ts";
 import { PatternStore } from "./pattern-store.ts";
 import { matchCustomPattern } from "./pattern-matcher.ts";
@@ -138,7 +138,14 @@ const el = {
   readTipsText: $("read-tips-text"),
   readResult: $<HTMLDialogElement>("read-result"),
   readResultTitle: $("read-result-title"),
+  readResultScroll: $("read-result-scroll"),
   readResultText: $("read-result-text"),
+  readSafety: $("read-safety"),
+  readSmaller: $<HTMLButtonElement>("read-smaller"),
+  readLarger: $<HTMLButtonElement>("read-larger"),
+  readCopy: $<HTMLButtonElement>("read-copy"),
+  readCopyStatus: $("read-copy-status"),
+  readCopyFallback: $<HTMLTextAreaElement>("read-copy-fallback"),
   readDone: $<HTMLButtonElement>("read-done"),
   resultPattern: $("result-pattern"),
   patterns: $<HTMLDialogElement>("patterns"),
@@ -238,6 +245,12 @@ try {
 } catch { /* Mode still works without storage. */ }
 let readToken = 0;
 let readStill: HTMLCanvasElement | null = null;
+let readDocument: ReadDocument | null = null;
+let readSize = 2;
+try {
+  const saved = Number(localStorage.getItem("read-size-v1"));
+  if (Number.isInteger(saved) && saved >= 1 && saved <= 5) readSize = saved;
+} catch { /* Reading size still works without storage. */ }
 let scanAreas: ScanAreas = { barcode: "1/1", text: "1/4" };
 try {
   scanAreas = readScanAreas(localStorage);
@@ -1638,17 +1651,97 @@ function readFailure(reason: string, retry: boolean): void {
   el.readFailureTitle.focus();
 }
 
+function appendMarkedText(target: HTMLElement, value: string, words: readonly MarkedWord[]): void {
+  let offset = 0;
+  for (const word of words) {
+    const at = value.indexOf(word.text, offset);
+    if (at < 0) continue;
+    target.append(document.createTextNode(value.slice(offset, at)));
+    if (word.unclear) {
+      const marker = document.createElement("span");
+      marker.className = "reader-unclear";
+      marker.textContent = word.text;
+      const label = document.createElement("span");
+      label.className = "visually-hidden";
+      label.textContent = S.READ_UNCLEAR_SUFFIX;
+      marker.append(label);
+      target.append(marker);
+    } else target.append(document.createTextNode(word.text));
+    offset = at + word.text.length;
+  }
+  target.append(document.createTextNode(value.slice(offset)));
+}
+
+function renderReadDocument(readDoc: ReadDocument): void {
+  el.readResultText.replaceChildren();
+  for (const part of readDoc.parts) {
+    for (const block of part.blocks) {
+      if (block.kind === "steps") {
+        const list = document.createElement("ol");
+        for (const step of block.steps) {
+          const item = document.createElement("li");
+          item.value = step.number;
+          appendMarkedText(item, step.text, step.words);
+          list.append(item);
+        }
+        el.readResultText.append(list);
+        if (block.checkOrder) {
+          const note = document.createElement("p");
+          note.className = "reader-order-note";
+          note.textContent = S.READ_STEP_ORDER(block.steps.map((step) => step.number).join(", "));
+          el.readResultText.append(note);
+        }
+      } else if (block.kind === "unreadable") {
+        const note = document.createElement("p");
+        note.className = "reader-unreadable";
+        note.textContent = S.READ_UNREADABLE;
+        el.readResultText.append(note);
+      } else {
+        const element = document.createElement(block.kind === "heading" ? "h2" : "p");
+        appendMarkedText(element, block.text, block.words);
+        el.readResultText.append(element);
+      }
+    }
+  }
+}
+
+function updateReadSize(): void {
+  el.readResult.dataset.size = String(readSize);
+  el.readSmaller.disabled = readSize === 1;
+  el.readLarger.disabled = readSize === 5;
+  el.readSmaller.setAttribute("aria-label", readSize === 1 ? S.READ_SMALLEST : S.READ_SMALLER_ARIA(readSize));
+  el.readLarger.setAttribute("aria-label", readSize === 5 ? S.READ_LARGEST : S.READ_LARGER_ARIA(readSize));
+}
+
+function changeReadSize(delta: number): void {
+  const blocks = [...el.readResultText.children] as HTMLElement[];
+  const scrollTop = el.readResultScroll.getBoundingClientRect().top;
+  const anchor = blocks.find((block) => block.getBoundingClientRect().top >= scrollTop) ?? blocks.at(-1);
+  const before = anchor?.getBoundingClientRect().top ?? scrollTop;
+  readSize = Math.max(1, Math.min(5, readSize + delta));
+  updateReadSize();
+  if (anchor) el.readResultScroll.scrollTop += anchor.getBoundingClientRect().top - before;
+  try { localStorage.setItem("read-size-v1", String(readSize)); } catch { /* Size still works. */ }
+}
+
 async function processRead(still: HTMLCanvasElement, token: number): Promise<void> {
   readStage(S.READ_STAGE_READING, 35);
   try {
     const blocks = await reader.readPage(still);
     if (token !== readToken || mode !== "read") return;
-    const document = structurePage(blocks);
-    const text = readText({ parts: [document], unclearWords: 0, unclearCells: 0, tableLayoutFailed: false });
+    const part = structurePage(blocks);
+    const document: ReadDocument = { parts: [part], unclearWords: 0, unclearCells: 0, tableLayoutFailed: false };
+    const text = readText(document);
     if (!text.trim()) { readFailure(S.READ_FAIL_NONE, false); return; }
     readStage(S.READ_STAGE_PERCENT(100), 100);
     el.readProcessing.close();
-    el.readResultText.textContent = text;
+    readDocument = document;
+    renderReadDocument(document);
+    updateReadSize();
+    el.readCopyStatus.textContent = "";
+    el.readCopyFallback.hidden = true;
+    camera.stop();
+    el.camera.hidden = true;
     el.readResult.showModal();
     el.readResultTitle.focus();
   } catch {
@@ -1746,10 +1839,26 @@ el.readRetake.addEventListener("click", () => {
 });
 el.readDone.addEventListener("click", () => {
   readStill = null;
+  readDocument = null;
   el.readResult.close();
   showLiveVideo();
-  el.readShutter.focus();
+  void startCamera();
 });
+el.readSmaller.addEventListener("click", () => changeReadSize(-1));
+el.readLarger.addEventListener("click", () => changeReadSize(1));
+el.readCopy.addEventListener("click", async () => {
+  if (!readDocument) return;
+  const text = readText(readDocument);
+  const copied = await copyText(text);
+  el.readCopyStatus.textContent = copied ? S.STATUS_COPIED : S.READ_COPY_FAILED;
+  if (copied) el.readCopyFallback.hidden = true;
+  else {
+    el.readCopyFallback.value = text;
+    el.readCopyFallback.hidden = false;
+    selectForManualCopy(el.readCopyFallback);
+  }
+});
+el.readResult.addEventListener("cancel", (event) => { event.preventDefault(); el.readDone.click(); });
 el.ctrlPattern.addEventListener("click", () => openPatterns(el.ctrlPattern));
 el.btnOcrRetry.addEventListener("click", () => {
   if (ocrState === "failed") ensureOcr();
@@ -2094,6 +2203,11 @@ function fillStaticText(): void {
   el.readTipsTitle.textContent = S.READ_TIPS;
   el.readTipsText.textContent = S.READ_TIPS_TEXT;
   el.readResultTitle.textContent = S.READ_RESULT_TITLE;
+  el.readSafety.textContent = S.READ_SAFETY;
+  el.readSmaller.textContent = S.READ_SMALLER;
+  el.readLarger.textContent = S.READ_LARGER;
+  el.readCopy.textContent = S.READ_COPY;
+  el.readCopyFallback.setAttribute("aria-label", S.READ_COPY_FALLBACK);
   el.readDone.textContent = S.READ_DONE;
   el.btnOcrRetry.textContent = S.TEXT_RETRY;
   el.patternsTitle.textContent = S.PATTERN_TITLE;

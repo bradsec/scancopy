@@ -197,3 +197,59 @@ Building: manual Read photo capture for people reading printed text; done means 
 - Real iPhone and Android still capture, crop geometry, zoom, latency and screen-reader behaviour need device checks.
 - OCR on actual labels needs the planned photo gate; the browser clip is a flat printed page.
 - The recognition-error Retry control was not forced through a browser failure; `tests/read-ocr.test.ts` covers worker recovery, and the UI handler remains unverified.
+
+## T8
+
+Building: a full-screen Read reader for people reading small print; done means structured text, five sizes and Copy work after capture.
+
+- Assumption: T8 shows text blocks only. Tables, photo checks, speech, Save, Share and Add more remain later tasks.
+- Git remains with the lead. No branch, commit, stash, reset or push was used.
+
+| Requirement | Files | Test |
+|---|---|---|
+| Full-screen semantic headings, paragraphs and printed-number lists | `index.html`, `src/main.ts`, `src/styles.css` | `scripts/screens.mjs` Read capture and semantic element checks |
+| Unclear markers and closing safety note | `src/main.ts`, `src/styles.css`, `src/strings.ts` | Source review; actual uncertain OCR words remain unverified in browser |
+| Five remembered sizes, 24px default and 320px reflow | `src/main.ts`, `src/styles.css` | `scripts/screens.mjs` default, bounds, storage and width checks |
+| Copy success and manual selection on failure | `src/main.ts`, `src/strings.ts` | `scripts/screens.mjs` clipboard write, readback and forced rejection |
+| Speech and export phrases centralized | `src/read-sentences.ts`, `src/read-history.ts`, `src/strings.ts` | `rtk npm test` existing sentence and history tests |
+| Barcode, Text and chooser unchanged | `src/main.ts` | `scripts/screens.mjs` existing flows |
+
+- HIGH | `src/main.ts` reuses `structurePage`, `readText` and `copyText`; no dependency was added.
+- HIGH | The reader uses text nodes and `textContent` for OCR output, with a dashed underline and hidden label for unclear words.
+- MED | The size change anchors the first block below the scroll top; long blocks can leave no fully visible anchor.
+- Review fix | The manual-copy textarea now has an accessible label and hides after a later successful Copy.
+- Out of scope: nutrition tables, Read aloud, Save, Share, Photo, Add more and real-device calibration.
+
+Checks on the final code:
+
+```text
+rtk npm test
+1..80
+# tests 80
+# suites 0
+# pass 80
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+```
+
+```text
+rtk npm run build
+> tsc --noEmit && vite build
+✓ 49 modules transformed.
+✓ built in 108ms
+```
+
+```text
+rtk proxy env PLAYWRIGHT_MODULE=/home/mark/.npm/_npx/420ff84f11983ee5/node_modules/playwright/index.mjs node scripts/screens.mjs
+Screens: passed, including Read capture, cancel, blank failure, and Barcode/Text checks
+```
+
+- README describes the reader, size controls and Copy fallback. DESIGN describes its layout and sizing. No changelog exists.
+
+### Unverified
+
+- Real iPhone and Android layout, camera restart, OCR quality and screen-reader speech need device checks.
+- The `<script>` browser assertion covers literal DOM text, not an OCR frame containing that sequence.
+- Browser OCR did not produce uncertain words, so the visual marker was reviewed in source only.

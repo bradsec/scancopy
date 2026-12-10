@@ -128,6 +128,10 @@ instant color change. Haptic vibration still fires (not visual motion).
   document scrolling. Message content, result sheet, and history panel use a
   centered 480px cap on phones and 420px on wider screens. Camera controls
   use a centered 320px cap on wider screens.
+- Read opens a full-screen reader with a fixed title and action dock. Its
+  reading column scrolls independently, uses semantic headings, paragraphs and
+  printed-number lists, and starts at 24px body text. Smaller and Larger span
+  20px to 44px in five remembered steps. Unclear words get a dashed underline.
 - Breakpoints: `compact` < 600px wide (primary), `wide` >= 600px. Height
   < 560px (landscape phone): sheets cap at 85dvh and scroll; bottom bar
   stays. Portrait is the designed orientation; landscape must not break.

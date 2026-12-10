@@ -165,10 +165,24 @@
         <button id="read-retake" class="btn btn-secondary" type="button"></button>
         <details><summary id="read-tips-title"></summary><p id="read-tips-text"></p></details>
       </dialog>
-      <dialog id="read-result" class="sheet read-sheet" aria-labelledby="read-result-title">
-        <h2 id="read-result-title" class="sheet-heading" tabindex="-1"></h2>
-        <div id="read-result-text" class="read-result-text"></div>
-        <button id="read-done" class="btn btn-primary" type="button"></button>
+      <dialog id="read-result" class="reader" aria-labelledby="read-result-title" data-size="2">
+        <header class="reader-header"><h1 id="read-result-title" tabindex="-1"></h1></header>
+        <main id="read-result-scroll" class="reader-scroll">
+          <div id="read-result-text" class="read-result-text"></div>
+          <p id="read-safety" class="reader-safety"></p>
+        </main>
+        <footer class="reader-dock">
+          <div class="reader-size-controls">
+            <button id="read-smaller" class="btn btn-secondary" type="button"></button>
+            <button id="read-larger" class="btn btn-secondary" type="button"></button>
+          </div>
+          <div class="reader-actions">
+            <button id="read-copy" class="btn btn-secondary" type="button"></button>
+            <button id="read-done" class="btn btn-primary" type="button"></button>
+          </div>
+          <p id="read-copy-status" role="status" aria-live="polite"></p>
+          <textarea id="read-copy-fallback" readonly hidden></textarea>
+        </footer>
       </dialog>
 
       <dialog id="result" class="sheet" aria-labelledby="result-heading">

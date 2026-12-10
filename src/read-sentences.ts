@@ -1,4 +1,5 @@
 import type { ReadDocument } from "./read-structure.ts";
+import { S } from "./strings.ts";
 
 export type SpeechUnit = { text: string; part: number; block: number; sentence: number };
 
@@ -17,7 +18,7 @@ function runningText(text: string, words: { text: string; unclear: boolean }[]):
   for (const word of words) {
     const at = text.indexOf(word.text, cursor);
     if (at < 0) continue;
-    result += text.slice(cursor, at) + word.text + (word.unclear ? ", unclear, check the pack" : "");
+    result += text.slice(cursor, at) + word.text + (word.unclear ? S.READ_UNCLEAR_SPEECH : "");
     cursor = at + word.text.length;
   }
   return result + text.slice(cursor);
@@ -32,8 +33,8 @@ export function speechUnits(document: ReadDocument): readonly SpeechUnit[] {
         if (text.trim()) units.push({ text: text.trim(), part: part.number, block: blockIndex, sentence: sentence++ });
       };
       if (block.kind === "heading" || block.kind === "paragraph") sentences(runningText(block.text, block.words)).forEach(append);
-      else if (block.kind === "unreadable") append("This part was too small to read.");
-      else if (block.kind === "steps") block.steps.forEach((step) => sentences(step.text).forEach((text, index) => append(index === 0 ? `Step ${step.number}. ${text}` : text)));
+      else if (block.kind === "unreadable") append(S.READ_UNREADABLE);
+      else if (block.kind === "steps") block.steps.forEach((step) => sentences(step.text).forEach((text, index) => append(index === 0 ? S.READ_SPEECH_STEP(step.number, text) : text)));
     });
   }
   return units;

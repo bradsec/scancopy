@@ -1,5 +1,6 @@
 import { getStorage } from "./history.ts";
 import type { MarkedWord, ReadBlock, ReadDocument } from "./read-structure.ts";
+import { S } from "./strings.ts";
 
 export type SavedRead = { id: string; time: number; title: string; document: ReadDocument; truncated: boolean };
 
@@ -55,8 +56,8 @@ export function readText(document: ReadDocument): string {
       if (index < 0) continue;
       offset = index + word.text.length;
       if (word.unclear) {
-        result = `${result.slice(0, offset)} (unclear)${result.slice(offset)}`;
-        offset += " (unclear)".length;
+        result = `${result.slice(0, offset)}${S.READ_UNCLEAR_SUFFIX}${result.slice(offset)}`;
+        offset += S.READ_UNCLEAR_SUFFIX.length;
       }
     }
     return result;

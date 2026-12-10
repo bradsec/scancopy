@@ -270,7 +270,7 @@ try {
 
   for (const scheme of ["light", "dark"]) {
     {
-      const { context, page } = await newPage(readCamera, scheme, { device: iphone });
+      const { context, page } = await newPage(readCamera, scheme, { device: iphone, clipboard: true });
       await startCamera(page);
       await page.locator("#mode-read").click();
       if (await page.locator("#ctrl-area").isVisible() || await page.locator("#ctrl-type").isVisible()) problems.push(`${scheme}: Read shows Area or Type`);
@@ -283,6 +283,27 @@ try {
       await shot(page, `14-read-result-${scheme}.png`);
       const readText = await page.locator("#read-result-text").textContent();
       if (!readText.includes("Read every word") || !readText.includes("Open the pack")) problems.push(`${scheme}: Read text ${JSON.stringify(readText)}`);
+      if (!await page.locator("#read-result-title:focus").count()) problems.push(`${scheme}: reader title lacks focus`);
+      if (!await page.locator("#read-result-text p, #read-result-text h2, #read-result-text ol").count()) problems.push(`${scheme}: reader lacks semantic text`);
+      if (await page.locator("#read-result-text").evaluate((node) => getComputedStyle(node).fontSize) !== "24px") problems.push(`${scheme}: reader default is not 24px`);
+      for (let i = 0; i < 5; i++) await page.locator("#read-larger").click({ force: true });
+      if (await page.locator("#read-result").getAttribute("data-size") !== "5" || !await page.locator("#read-larger").isDisabled()) problems.push(`${scheme}: reader upper size bound`);
+      await page.setViewportSize({ width: 320, height: 700 });
+      if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth || document.querySelector("#read-result-scroll").scrollWidth > document.querySelector("#read-result-scroll").clientWidth)) problems.push(`${scheme}: reader scrolls horizontally at 320px`);
+      await page.locator("#read-copy").click();
+      await page.waitForFunction(() => document.querySelector("#read-copy-status").textContent.length > 0);
+      if (await page.locator("#read-copy-status").textContent() !== "Copied to clipboard") problems.push(`${scheme}: reader Copy failed`);
+      if (!await page.evaluate(async () => (await navigator.clipboard.readText()).includes("Open the pack"))) problems.push(`${scheme}: reader copied wrong text`);
+      await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw new Error("blocked"); }; });
+      await page.locator("#read-copy").click();
+      await page.waitForFunction(() => document.querySelector("#read-copy-status").textContent.includes("Select the text"));
+      if (await page.locator("#read-copy-fallback").isHidden() || !await page.locator("#read-copy-fallback:focus").count()) problems.push(`${scheme}: reader manual copy fallback missing`);
+      for (let i = 0; i < 5; i++) await page.locator("#read-smaller").click({ force: true });
+      if (await page.locator("#read-result").getAttribute("data-size") !== "1" || !await page.locator("#read-smaller").isDisabled()) problems.push(`${scheme}: reader lower size bound`);
+      if (await page.evaluate(() => localStorage.getItem("read-size-v1")) !== "1") problems.push(`${scheme}: reader size not persisted`);
+      if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) problems.push(`${scheme}: reader scrolls horizontally at smallest size`);
+      await page.locator("#read-result-text").evaluate((node) => { node.textContent = "<script>alert(1)</script>"; });
+      if (await page.locator("#read-result-text script").count() || await page.locator("#read-result-text").textContent() !== "<script>alert(1)</script>") problems.push(`${scheme}: OCR script became markup`);
       await page.locator("#read-done").click();
       await page.locator("#mode-barcode").click();
       if (!await page.locator("#ctrl-type").isVisible()) problems.push(`${scheme}: Barcode Type missing after Read`);
