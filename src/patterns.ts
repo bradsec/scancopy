@@ -49,8 +49,8 @@ export const LENGTH_MIN = 1;
 export const LENGTH_MAX = 64;
 export const RECENT_CAP = 8;
 const REGEX_MAX = 200;
-export const MIN_WORD_CONFIDENCE = 85;
-export const MIN_SYMBOL_CONFIDENCE = 80;
+export const MIN_WORD_CONFIDENCE = 70;
+export const MIN_SYMBOL_CONFIDENCE = 60;
 
 const DIGIT_LOOKALIKES: Record<string, string> = { O: "0", I: "1", l: "1", S: "5", B: "8" };
 const OPENING_BRACKETS: Partial<Record<string, string>> = { ")": "(", "]": "[", "}": "{" };
