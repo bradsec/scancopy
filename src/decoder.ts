@@ -1,24 +1,15 @@
+import { ALL_FORMATS, type CodeFormat } from "./code-type.ts";
+
 type DetectorConstructor = typeof import("barcode-detector/ponyfill").BarcodeDetector;
 export type Detector = InstanceType<DetectorConstructor>;
 export type Detection = Awaited<ReturnType<Detector["detect"]>>[number];
 
-const formats = [
-  "ean_13",
-  "ean_8",
-  "upc_a",
-  "upc_e",
-  "code_128",
-  "code_39",
-  "code_93",
-  "itf",
-  "codabar",
-  "qr_code",
-  "data_matrix",
-  "pdf417",
-  "aztec",
-] as const;
+export type DetectorFactory = (formats: readonly CodeFormat[]) => Detector;
 
-export async function getDetector(): Promise<Detector> {
+// Resolves once a decoder is ready; each format set then gets its own
+// detector from the factory. Building one is cheap on both paths: the
+// ponyfill shares one loaded wasm module and only stores the format list.
+export async function getDetectorFactory(): Promise<DetectorFactory> {
   const NativeDetector = (globalThis as typeof globalThis & {
     BarcodeDetector?: DetectorConstructor;
   }).BarcodeDetector;
@@ -28,8 +19,8 @@ export async function getDetector(): Promise<Detector> {
       // Native only when it covers every format; a partial native set would
       // silently drop the rest, so anything less uses the ponyfill for all.
       const supported = await NativeDetector.getSupportedFormats();
-      if (formats.every((format) => supported.includes(format))) {
-        return new NativeDetector({ formats: [...formats] });
+      if (ALL_FORMATS.every((format) => supported.includes(format))) {
+        return (formats) => new NativeDetector({ formats: [...formats] });
       }
     } catch {
       // A failing native implementation can still use the ponyfill.
@@ -50,50 +41,5 @@ export async function getDetector(): Promise<Detector> {
     },
   });
 
-  return new BarcodeDetector({ formats: [...formats] });
-}
-
-// When several codes are in frame, the one nearest the frame centre wins.
-export function pickClosestToCentre(
-  detections: readonly Detection[],
-  width: number,
-  height: number,
-): Detection | undefined {
-  const cx = width / 2;
-  const cy = height / 2;
-  let best: Detection | undefined;
-  let bestDistance = Infinity;
-  for (const detection of detections) {
-    if (!detection.rawValue) continue;
-    const box = detection.boundingBox;
-    const distance = Math.hypot(box.x + box.width / 2 - cx, box.y + box.height / 2 - cy);
-    if (distance < bestDistance) {
-      best = detection;
-      bestDistance = distance;
-    }
-  }
-  return best;
-}
-
-export function pickClosestInArea(
-  detections: readonly Detection[],
-  area: { x: number; y: number; width: number; height: number },
-): Detection | undefined {
-  const cx = area.x + area.width / 2;
-  const cy = area.y + area.height / 2;
-  let best: Detection | undefined;
-  let bestDistance = Infinity;
-  for (const detection of detections) {
-    if (!detection.rawValue) continue;
-    const box = detection.boundingBox;
-    const x = box.x + box.width / 2;
-    const y = box.y + box.height / 2;
-    if (x < area.x || x > area.x + area.width || y < area.y || y > area.y + area.height) continue;
-    const distance = Math.hypot(x - cx, y - cy);
-    if (distance < bestDistance) {
-      best = detection;
-      bestDistance = distance;
-    }
-  }
-  return best;
+  return (formats) => new BarcodeDetector({ formats: [...formats] });
 }

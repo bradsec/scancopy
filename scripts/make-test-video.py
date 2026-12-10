@@ -1,6 +1,10 @@
-"""Writes a Y4M clip of an EAN-13 barcode for Chromium's fake camera.
+"""Writes a Y4M clip of barcodes for Chromium's fake camera.
 
-Used only by scripts/screens.mjs. Usage: python3 make-test-video.py OUT.y4m
+Used only by scripts/screens.mjs. Usage:
+  python3 make-test-video.py OUT.y4m [ITEM@Y ...]
+With no ITEM, one EAN-13 sits at the frame centre. Each ITEM is "ean" or a
+text file of 0/1 rows (1 dark) for a 2D symbol, centred horizontally with
+its centre at video row Y. Each code gets its own white label.
 """
 import sys
 
@@ -25,22 +29,30 @@ def ean13_modules(digits: str) -> str:
 
 def main() -> None:
     out = sys.argv[1]
-    width, height, module, bar_h = 1280, 720, 2, 150
-    bits = ean13_modules("4006381333931")
-    code_w = len(bits) * module
-    x0, y0 = (width - code_w) // 2, height // 2 - bar_h // 2
-    paper = (x0 - 30, y0 - 30, x0 + code_w + 30, y0 + bar_h + 30)
+    items = sys.argv[2:] or ["ean@360"]
+    width, height = 1280, 720
+    luma = bytearray([70]) * (width * height)  # grey table
 
-    luma = bytearray()
-    for y in range(height):
-        for x in range(width):
-            value = 70  # grey table
-            if paper[0] <= x < paper[2] and paper[1] <= y < paper[3]:
-                value = 235
-                if y0 <= y < y0 + bar_h and x0 <= x < x0 + code_w:
-                    if bits[(x - x0) // module] == "1":
-                        value = 20
-            luma.append(value)
+    def paint(x0: int, y0: int, rows: list[str], module_w: int, module_h: int, quiet: int) -> None:
+        w, h = len(rows[0]) * module_w, len(rows) * module_h
+        for y in range(max(0, y0 - quiet), min(height, y0 + h + quiet)):
+            for x in range(max(0, x0 - quiet), min(width, x0 + w + quiet)):
+                inside = x0 <= x < x0 + w and y0 <= y < y0 + h
+                dark = inside and rows[(y - y0) // module_h][(x - x0) // module_w] == "1"
+                luma[y * width + x] = 20 if dark else 235
+
+    for item in items:
+        kind, _, centre = item.partition("@")
+        cy = int(centre or height // 2)
+        if kind == "ean":
+            rows, module_w, module_h = [ean13_modules("4006381333931")], 2, 150
+        else:
+            with open(kind) as f:
+                rows = [line.strip() for line in f if line.strip()]
+            module_w = module_h = 5
+        w, h = len(rows[0]) * module_w, len(rows) * module_h
+        paint((width - w) // 2, cy - h // 2, rows, module_w, module_h, 30)
+
     chroma = bytes([128]) * ((width // 2) * (height // 2))
 
     with open(out, "wb") as f:

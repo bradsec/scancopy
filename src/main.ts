@@ -2,7 +2,9 @@ import "./styles.css";
 import { APP_NAME } from "./app-name.ts";
 import { playBeep, unlockBeep } from "./beep.ts";
 import { Camera, CameraError } from "./camera.ts";
-import { getDetector, pickClosestInArea, pickClosestToCentre, type Detection, type Detector } from "./decoder.ts";
+import { getDetectorFactory, type Detection, type Detector, type DetectorFactory } from "./decoder.ts";
+import { codesInArea, coverTransform, placeMarkers, visibleMediaArea, type Box, type Point } from "./code-choice.ts";
+import { CODE_TYPE_KEY, formatsFor, nextCodeType, readCodeType, type CodeType } from "./code-type.ts";
 import { nextScanArea, readScanAreas, SCAN_AREA_KEY, type ScanAreas } from "./scan-area.ts";
 import { ScanHistory, formatScanTime } from "./history.ts";
 import { TextReader } from "./ocr.ts";
@@ -101,6 +103,16 @@ const el = {
   textStatus: $("text-status"),
   patternSummary: $("pattern-summary"),
   ocrProgress: $<HTMLProgressElement>("ocr-progress"),
+  ctrlType: $<HTMLButtonElement>("ctrl-type"),
+  ctrlTypeLabel: $("ctrl-type-label"),
+  chooser: $<HTMLDialogElement>("chooser"),
+  chooserLive: $("chooser-live"),
+  chooserMarkers: $("chooser-markers"),
+  chooserSheet: $("chooser-sheet"),
+  chooserTitle: $("chooser-title"),
+  chooserBody: $("chooser-body"),
+  chooserList: $<HTMLUListElement>("chooser-list"),
+  btnChooserAgain: $<HTMLButtonElement>("btn-chooser-again"),
   ctrlPattern: $<HTMLButtonElement>("ctrl-pattern"),
   ctrlPatternLabel: $("ctrl-pattern-label"),
   btnOcrRetry: $<HTMLButtonElement>("btn-ocr-retry"),
@@ -156,8 +168,17 @@ const ua = navigator.userAgent;
 const isIOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
 const isAndroid = /Android/.test(ua);
 
+// The detector for the current type lock; one per type, built on first use.
 let detector: Detector | null = null;
 let detectorPromise: Promise<Detector> | null = null;
+let makeDetector: DetectorFactory | null = null;
+const detectors = new Map<CodeType, Detector>();
+let codeType: CodeType = "all";
+try {
+  codeType = readCodeType(localStorage);
+} catch {
+  // Scanning still works when storage is blocked.
+}
 
 let messageKind: MessageKind = "start";
 // Requested camera zoom, and the level a new stream starts at.
@@ -172,11 +193,15 @@ let hintTimer = 0;
 let pillTimer = 0;
 let liveTimer = 0;
 let historyOrigin: "camera" | "message" = "camera";
-let current: { value: string; format: string; pattern?: string } | null = null;
+// listed: every value the chooser offered when this one was picked from it.
+let current: { value: string; format: string; pattern?: string; listed?: string[] } | null = null;
 // After Scan again, the code just read is usually still in frame. Ignore it
-// briefly so the user has time to aim at the next one.
-let ignoredValue: string | null = null;
+// briefly so the user has time to aim at the next one. After a chooser, every
+// listed code is ignored, so a pick or dismissal does not reopen it at once.
+let ignoredValues: string[] = [];
 let ignoreUntil = 0;
+// Codes the open chooser lists, in frame (video pixel) coordinates.
+let chooserCodes: Detection[] = [];
 
 type CopyState = "copied" | "not-copied" | "failed";
 
@@ -222,13 +247,15 @@ function announce(text: string): void {
   // status region.
   const target = el.result.open
     ? el.resultLive
-    : el.history.open
+    : el.chooser.open
+      ? el.chooserLive
+      : el.history.open
       ? el.historyLive
       : el.patterns.open
         ? el.patternsLive
         : el.live;
   // Clearing first makes a repeated message count as a change.
-  for (const region of [el.live, el.resultLive, el.historyLive, el.patternsLive]) region.textContent = "";
+  for (const region of [el.live, el.resultLive, el.chooserLive, el.historyLive, el.patternsLive]) region.textContent = "";
   window.clearTimeout(liveTimer);
   liveTimer = window.setTimeout(() => {
     target.textContent = text;
@@ -260,9 +287,33 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
+// Rejects when the scanner cannot load or cannot build its all-formats
+// detector, which the type-lock detectors fall back to.
 function loadDetector(): Promise<Detector> {
-  detectorPromise ??= getDetector().then((d) => (detector = d));
+  detectorPromise ??= getDetectorFactory().then((make) => {
+    makeDetector = make;
+    const all = make(formatsFor("all"));
+    detectors.set("all", all);
+    selectDetector();
+    return all;
+  });
   return detectorPromise;
+}
+
+function selectDetector(): void {
+  if (!makeDetector) return;
+  let next = detectors.get(codeType);
+  if (!next) {
+    try {
+      next = makeDetector(formatsFor(codeType));
+    } catch {
+      // tick filters results by format, so the all-formats detector still
+      // honours the lock.
+      next = detectors.get("all");
+    }
+    if (next) detectors.set(codeType, next);
+  }
+  detector = next ?? null;
 }
 
 async function closeDialog(dialog: HTMLDialogElement): Promise<void> {
@@ -396,7 +447,7 @@ function showCameraView(): void {
   sizeVideoCover();
   updateGuideBand();
   updateCameraControls();
-  if (!el.result.open && !el.history.open && !el.patterns.open) {
+  if (!el.result.open && !el.chooser.open && !el.history.open && !el.patterns.open) {
     if (mode === "text") setPill(textIdlePill());
     else setPill(detector ? barcodePill() : S.PILL_LOADING);
     // A visible control takes focus so keyboard users can see it; the live
@@ -426,7 +477,10 @@ function setPill(text: string): void {
 }
 
 function barcodePill(): string {
-  return scanAreas.barcode === "1/1" ? S.PILL_SCANNING : S.PILL_AREA;
+  const full = scanAreas.barcode === "1/1";
+  if (codeType === "linear") return full ? S.PILL_SCANNING_LINEAR : S.PILL_AREA_LINEAR;
+  if (codeType === "qr") return full ? S.PILL_SCANNING_QR : S.PILL_AREA_QR;
+  return full ? S.PILL_SCANNING : S.PILL_AREA;
 }
 
 function flashPill(text: string): void {
@@ -440,7 +494,7 @@ function flashPill(text: string): void {
 
 // Starts or restarts live scanning if nothing covers the camera.
 function resumeScanning(pause = false): void {
-  if (el.camera.hidden || el.result.open || el.history.open || el.patterns.open) return;
+  if (el.camera.hidden || el.result.open || el.chooser.open || el.history.open || el.patterns.open) return;
   if (document.hidden) {
     if (pause) resumeOnReturn = true;
     return;
@@ -486,7 +540,7 @@ function suspendCamera(): boolean {
   // stream is released on arrival instead of running in the background.
   const pending = starting;
   if (!camera.active && !pending) return false;
-  resumeOnReturn = pending || (!el.camera.hidden && !el.result.open && !el.history.open);
+  resumeOnReturn = pending || (!el.camera.hidden && !el.result.open && !el.chooser.open && !el.history.open);
   stopLoop();
   camera.stop();
   return true;
@@ -531,7 +585,12 @@ function startLoop(): void {
       announce(S.LIVE_TEXT_HINT);
       return;
     }
-    const hint = scanAreas.barcode !== "1/1" ? S.PILL_AREA : camera.torchSupported ? S.PILL_HINT_LIGHT : S.PILL_HINT;
+    // Under a lock the likelier reason nothing reads is the lock itself.
+    const hint = codeType === "linear"
+      ? S.PILL_HINT_LINEAR
+      : codeType === "qr"
+        ? S.PILL_HINT_QR
+        : scanAreas.barcode !== "1/1" ? S.PILL_AREA : camera.torchSupported ? S.PILL_HINT_LIGHT : S.PILL_HINT;
     setPill(hint);
     announce(hint);
   }, HINT_DELAY_MS);
@@ -577,7 +636,13 @@ async function tick(token: number): Promise<void> {
 
   const reduced = scanAreas.barcode !== "1/1";
   const crop = reduced ? guideCrop(width, height) : null;
-  if (reduced && (!crop || !areaContext)) {
+  // At 1/1 only codes on screen count: object-fit: cover and digital zoom
+  // hide much of the frame, and a code the user cannot see must not be
+  // picked or offered.
+  const visible = reduced
+    ? null
+    : visibleMediaArea(el.camera.getBoundingClientRect(), el.video.getBoundingClientRect(), width, height);
+  if (reduced ? !crop || !areaContext : !visible) {
     scheduleTick(token);
     return;
   }
@@ -588,33 +653,43 @@ async function tick(token: number): Promise<void> {
       0, 0, areaCanvas.width, areaCanvas.height);
   }
 
-  let found: Detection | undefined;
+  // Back to frame coordinates from the guide crop.
+  const toFrame = (found: Detection): Detection => {
+    if (!crop) return found;
+    const scaleX = crop.width / areaCanvas.width;
+    const scaleY = crop.height / areaCanvas.height;
+    const box = found.boundingBox;
+    return {
+      ...found,
+      boundingBox: new DOMRect(crop.x + box.x * scaleX, crop.y + box.y * scaleY,
+        box.width * scaleX, box.height * scaleY),
+      cornerPoints: found.cornerPoints.map((point) => ({
+        x: crop.x + point.x * scaleX,
+        y: crop.y + point.y * scaleY,
+      })) as Detection["cornerPoints"],
+    };
+  };
+
+  let codes: Detection[] = [];
   try {
+    const allowed: readonly string[] = formatsFor(codeType);
+    const now = performance.now();
+    // The format filter keeps the lock when the detector is the all-formats
+    // fallback. Ignored values go before the count, so a cooldown after a
+    // pick never leaves a one-item chooser.
     const detections = (await detector.detect(crop ? areaCanvas : el.frame)).filter(
-      (d) => d.rawValue !== ignoredValue || performance.now() > ignoreUntil,
+      (d) => allowed.includes(d.format) && (!ignoredValues.includes(d.rawValue) || now > ignoreUntil),
     );
-    found = crop
-      ? pickClosestInArea(detections, { x: 0, y: 0, width: areaCanvas.width, height: areaCanvas.height })
-      : pickClosestToCentre(detections, width, height);
-    if (found && crop) {
-      const scaleX = crop.width / areaCanvas.width;
-      const scaleY = crop.height / areaCanvas.height;
-      const box = found.boundingBox;
-      found = {
-        ...found,
-        boundingBox: new DOMRect(crop.x + box.x * scaleX, crop.y + box.y * scaleY,
-          box.width * scaleX, box.height * scaleY),
-        cornerPoints: found.cornerPoints.map((point) => ({
-          x: crop.x + point.x * scaleX,
-          y: crop.y + point.y * scaleY,
-        })) as Detection["cornerPoints"],
-      };
-    }
+    const area = crop
+      ? { x: 0, y: 0, width: areaCanvas.width, height: areaCanvas.height }
+      : visible ?? { x: 0, y: 0, width, height };
+    codes = codesInArea(detections, area).map(toFrame);
   } catch {
-    found = undefined;
+    codes = [];
   }
   if (token !== loopToken) return;
-  if (found) void onDetected(found);
+  if (codes.length > 1) openChooser(codes);
+  else if (codes.length === 1) void onDetected(codes[0]);
   else scheduleTick(token);
 }
 
@@ -628,8 +703,9 @@ function drawOutline(detection: Detection): void {
 // to the screen in either orientation.
 function strokeOutline(points: readonly { x: number; y: number }[]): void {
   if (!frameContext) return;
-  // Measured on the video, which is still visible and shares the canvas box.
-  const rect = el.video.getBoundingClientRect();
+  // Measured on whichever of the video and the frozen frame is showing; both
+  // fill the same box at the same zoom.
+  const rect = (el.video.hidden ? el.frame : el.video).getBoundingClientRect();
   // object-fit: cover scales the canvas by the larger ratio.
   const scale = Math.max(rect.width / el.frame.width, rect.height / el.frame.height) || 1;
   frameContext.save();
@@ -647,26 +723,208 @@ function strokeOutline(points: readonly { x: number; y: number }[]): void {
   frameContext.restore();
 }
 
-async function onDetected(detection: Detection): Promise<void> {
+function freezeFrame(): void {
   stopLoop();
   el.video.pause();
-  drawOutline(detection);
   el.frame.hidden = false;
   el.video.hidden = true;
   el.viewfinder.classList.add("locked");
   setPill("");
   navigator.vibrate?.(40);
   playBeep();
+}
 
+async function onDetected(detection: Detection): Promise<void> {
+  drawOutline(detection);
+  freezeFrame();
+  await recordResult(detection, copyText(detection.rawValue));
+}
+
+async function recordResult(detection: Detection, copy: Promise<boolean>, listed?: string[]): Promise<void> {
   const value = detection.rawValue;
-  const format = formatName(detection.format);
-  current = { value, format };
+  current = { value, format: formatName(detection.format), listed };
   scans.add(value, detection.format);
   updateHistoryEntryPoints();
-
-  const copied = await copyText(value);
-  showResult(copied);
+  showResult(await copy);
 }
+
+// ---------------------------------------------------------------------------
+// Code chooser: two or more distinct codes in the guide
+
+function openChooser(codes: Detection[]): void {
+  freezeFrame();
+  chooserCodes = codes;
+  el.chooserTitle.textContent = S.CHOOSER_TITLE(codes.length);
+  const rows = codes.map((code, i) => {
+    const n = i + 1;
+    const format = formatName(code.format);
+    const item = document.createElement("li");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "row chooser-row";
+    button.setAttribute("aria-label", S.CHOOSER_ROW_ARIA(n, format, code.rawValue));
+    const text = document.createElement("span");
+    text.className = "chooser-row-text";
+    const tag = document.createElement("span");
+    tag.className = "format-tag row-tag";
+    tag.textContent = format;
+    const value = document.createElement("span");
+    value.className = "row-value";
+    value.textContent = code.rawValue;
+    text.append(tag, value);
+    button.append(numberBadge(n), text);
+    button.addEventListener("click", () => pickCode(code));
+    item.append(button);
+    return item;
+  });
+  el.chooserList.replaceChildren(...rows);
+  el.chooserList.scrollTop = 0;
+  el.chooser.showModal();
+  layoutMarkers();
+  el.chooserList.querySelector("button")?.focus();
+}
+
+function numberBadge(n: number): HTMLSpanElement {
+  const badge = document.createElement("span");
+  badge.className = "badge";
+  badge.setAttribute("aria-hidden", "true");
+  badge.textContent = String(n);
+  return badge;
+}
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+// Outlines, number badges, and pointer targets over the frozen frame. They
+// live in the dialog because showModal() makes the canvas inert. The frame
+// is drawn with object-fit: cover plus the digital zoom, so its on-screen
+// box maps video pixels to the screen.
+function layoutMarkers(): void {
+  if (!el.chooser.open) return;
+  const map = coverTransform(el.frame.getBoundingClientRect(), el.frame.width, el.frame.height);
+  if (!map) return;
+  // The marker layer's padding holds the safe-area insets.
+  const layer = el.chooserMarkers.getBoundingClientRect();
+  const pad = getComputedStyle(el.chooserMarkers);
+  const sheet = el.chooserSheet.getBoundingClientRect();
+  // A side sheet (landscape phone) runs full height at the end edge.
+  const side = sheet.top <= layer.top + 1 && sheet.left > layer.left;
+  const region: Box = {
+    left: layer.left + parseFloat(pad.paddingLeft),
+    top: layer.top + parseFloat(pad.paddingTop),
+    right: side ? sheet.left : layer.right - parseFloat(pad.paddingRight),
+    bottom: side ? layer.bottom : sheet.top,
+  };
+  const shapes = chooserCodes.map((code) => {
+    const points: readonly Point[] = code.cornerPoints?.length >= 4
+      ? code.cornerPoints
+      : boxCorners(code.boundingBox);
+    return points.map(map);
+  });
+  const markers = placeMarkers(shapes, region);
+
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "chooser-outlines");
+  const boxes: HTMLElement[] = [];
+  const badges: HTMLElement[] = [];
+  chooserCodes.forEach((code, i) => {
+    if (code.cornerPoints?.length >= 4) {
+      const points = shapes[i].map((p) => `${p.x},${p.y}`).join(" ");
+      for (const kind of ["outline-edge", "outline-line"]) {
+        const polygon = document.createElementNS(SVG_NS, "polygon");
+        polygon.setAttribute("class", kind);
+        polygon.setAttribute("points", points);
+        svg.append(polygon);
+      }
+    }
+    const { badge, box } = markers[i];
+    const hit = document.createElement("div");
+    hit.className = "marker-box";
+    setBox(hit, box);
+    boxes.push(hit);
+    const target = document.createElement("div");
+    target.className = "marker-badge";
+    target.style.setProperty("--x", `${badge.x}px`);
+    target.style.setProperty("--y", `${badge.y}px`);
+    target.append(numberBadge(i + 1));
+    badges.push(target);
+    for (const node of [hit, target]) {
+      node.addEventListener("pointerdown", () => target.classList.add("pressed"));
+      for (const type of ["pointerup", "pointerleave", "pointercancel"]) {
+        node.addEventListener(type, () => target.classList.remove("pressed"));
+      }
+      node.addEventListener("click", () => pickCode(code));
+    }
+  });
+  // Larger boxes first, so a smaller code drawn later stays reachable.
+  const area = (node: HTMLElement) => parseFloat(node.dataset.area ?? "0");
+  boxes.sort((a, b) => area(b) - area(a));
+  el.chooserMarkers.replaceChildren(svg, ...boxes, ...badges);
+}
+
+function boxCorners(box: { x: number; y: number; width: number; height: number }): Point[] {
+  return [
+    { x: box.x, y: box.y },
+    { x: box.x + box.width, y: box.y },
+    { x: box.x + box.width, y: box.y + box.height },
+    { x: box.x, y: box.y + box.height },
+  ];
+}
+
+function setBox(node: HTMLElement, box: Box): void {
+  node.dataset.area = String((box.right - box.left) * (box.bottom - box.top));
+  node.style.setProperty("--x", `${box.left}px`);
+  node.style.setProperty("--y", `${box.top}px`);
+  node.style.setProperty("--w", `${box.right - box.left}px`);
+  node.style.setProperty("--h", `${box.bottom - box.top}px`);
+}
+
+// Runs inside the tap so the clipboard write counts as a user gesture.
+function pickCode(code: Detection): void {
+  if (!el.chooser.open || el.chooser.classList.contains("closing")) return;
+  const copy = copyText(code.rawValue);
+  const listed = chooserCodes.map((c) => c.rawValue);
+  // No exit animation: the result sheet opens in the same frame.
+  el.chooser.close();
+  closeChooserContent();
+  drawOutline(code);
+  void recordResult(code, copy, listed);
+}
+
+function closeChooserContent(): void {
+  chooserCodes = [];
+  el.chooserMarkers.replaceChildren();
+  el.chooserList.replaceChildren();
+}
+
+async function dismissChooser(): Promise<void> {
+  if (!el.chooser.open || el.chooser.classList.contains("closing")) return;
+  unlockBeep();
+  const listed = chooserCodes.map((c) => c.rawValue);
+  await closeDialog(el.chooser);
+  closeChooserContent();
+  ignoredValues = listed;
+  ignoreUntil = performance.now() + RESCAN_COOLDOWN_MS;
+  // A user who dismissed a chooser is the one most likely to lock a type next.
+  el.ctrlType.focus();
+  resumeScanning(true);
+}
+
+el.btnChooserAgain.addEventListener("click", () => void dismissChooser());
+el.chooser.addEventListener("cancel", (event) => {
+  event.preventDefault();
+  void dismissChooser();
+});
+el.chooser.addEventListener("keydown", (event) => {
+  if (event.key !== "Tab") return;
+  const first = el.chooserList.querySelector("button");
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    el.btnChooserAgain.focus();
+  } else if (!event.shiftKey && document.activeElement === el.btnChooserAgain) {
+    event.preventDefault();
+    first?.focus();
+  }
+});
 
 // ---------------------------------------------------------------------------
 // Result sheet
@@ -728,6 +986,7 @@ el.btnCopy.addEventListener("click", async () => {
 
 window.addEventListener("resize", () => {
   if (el.result.open) fitToContent(el.resultValue);
+  layoutMarkers();
 });
 
 async function scanAgain(): Promise<void> {
@@ -736,7 +995,7 @@ async function scanAgain(): Promise<void> {
   if (el.result.classList.contains("closing")) return;
   unlockBeep();
   await closeDialog(el.result);
-  ignoredValue = current?.value ?? null;
+  ignoredValues = current ? [current.value, ...(current.listed ?? [])] : [];
   ignoreUntil = performance.now() + RESCAN_COOLDOWN_MS;
   current = null;
   el.ctrlHistory.focus();
@@ -831,6 +1090,18 @@ el.ctrlZoom.addEventListener("click", () => setZoom(zoomDefault));
 el.camera.addEventListener("gesturestart", (event) => event.preventDefault());
 
 el.ctrlHistory.addEventListener("click", () => openHistory("camera"));
+el.ctrlType.addEventListener("click", () => {
+  codeType = nextCodeType(codeType);
+  try {
+    localStorage.setItem(CODE_TYPE_KEY, codeType);
+  } catch {
+    // Keep the setting for this page when storage is blocked.
+  }
+  selectDetector();
+  renderMode();
+  announce(S.LIVE_TYPE[codeType]);
+  resumeScanning(true);
+});
 el.ctrlArea.addEventListener("click", () => {
   scanAreas[mode] = nextScanArea(scanAreas[mode]);
   try {
@@ -1028,6 +1299,10 @@ function renderMode(): void {
   setControlLabel(el.ctrlArea, S.CTRL_AREA_LABEL(area));
   el.modeBarcode.setAttribute("aria-pressed", String(mode === "barcode"));
   el.modeText.setAttribute("aria-pressed", String(mode === "text"));
+  el.ctrlType.hidden = mode !== "barcode";
+  el.ctrlTypeLabel.textContent = S.TYPE_CTRL(S.TYPE_LABELS[codeType]);
+  el.ctrlType.setAttribute("aria-label", S.TYPE_ARIA[codeType]);
+  el.ctrlType.toggleAttribute("data-locked", codeType !== "all");
   renderTextChrome();
   updateGuideBand();
 }
@@ -1240,7 +1515,7 @@ async function textTick(token: number): Promise<void> {
     lastDetect = performance.now();
   }
   const eligible = matches.filter(
-    (m) => m.value !== ignoredValue || performance.now() > ignoreUntil,
+    (m) => !ignoredValues.includes(m.value) || performance.now() > ignoreUntil,
   );
   const best = pickNearest(eligible, ocrCanvas.width / 2, ocrCanvas.height / 2);
   const fresh = token === loopToken && pattern === activePattern;
@@ -1607,6 +1882,8 @@ function fillStaticText(): void {
   setControlLabel(el.ctrlHistory, S.CTRL_HISTORY);
   el.btnCopy.textContent = S.BTN_COPY;
   el.btnScanAgain.textContent = S.BTN_SCAN_AGAIN;
+  el.btnChooserAgain.textContent = S.BTN_SCAN_AGAIN;
+  el.chooserBody.textContent = S.CHOOSER_BODY;
   el.historyTitle.textContent = S.HISTORY_TITLE;
   const [offTitle, offBody] = el.historyOff.querySelectorAll("p");
   offTitle.textContent = S.HISTORY_OFF_TITLE;

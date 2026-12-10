@@ -11,7 +11,7 @@
 // injected from here; the app has no test hooks.
 
 import { spawn, execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, existsSync } from "node:fs";
+import { mkdirSync, readFileSync, existsSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
@@ -41,6 +41,32 @@ const textVideoFile = join(tmpdir(), "scancopy-text-line.y4m");
 if (!existsSync(textVideoFile)) {
   execFileSync("python3", [join(root, "scripts/make-text-video.py"), textVideoFile]);
 }
+
+// Two codes in one frame, stacked so both stay on screen in portrait: an
+// EAN-13 above the centre and a QR code below it (code chooser), and a QR
+// code above a Data Matrix (type lock, the egg carton case).
+const { writeBarcode } = await import("zxing-wasm/writer");
+const matrixFile = async (name, text, format) => {
+  const file = join(tmpdir(), `scancopy-${name}.txt`);
+  const { symbol, error } = await writeBarcode(text, { format });
+  if (error) throw new Error(error);
+  const rows = [];
+  for (let y = 0; y < symbol.height; y++) {
+    let row = "";
+    for (let x = 0; x < symbol.width; x++) row += symbol.data[y * symbol.width + x] === 0 ? "1" : "0";
+    rows.push(row);
+  }
+  writeFileSync(file, rows.join("\n") + "\n");
+  return file;
+};
+const QR_VALUE = "https://example.com/p/5012345678900";
+const DM_VALUE = "LOT 2026-11-30";
+const qrFile = await matrixFile("qr", QR_VALUE, "QRCode");
+const dmFile = await matrixFile("dm", DM_VALUE, "DataMatrix");
+const pairVideoFile = join(tmpdir(), "scancopy-ean13-qr.y4m");
+execFileSync("python3", [join(root, "scripts/make-test-video.py"), pairVideoFile, "ean@300", `${qrFile}@560`]);
+const eggVideoFile = join(tmpdir(), "scancopy-qr-datamatrix.y4m");
+execFileSync("python3", [join(root, "scripts/make-test-video.py"), eggVideoFile, `${qrFile}@230`, `${dmFile}@520`]);
 
 mkdirSync(outDir, { recursive: true });
 
@@ -213,7 +239,17 @@ const baseArgs = ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media
 let plainCamera;
 let barcodeCamera;
 let textCamera;
+let pairCamera;
+let eggCamera;
 try {
+  pairCamera = await chromium.launch({
+    executablePath,
+    args: [...baseArgs, `--use-file-for-fake-video-capture=${pairVideoFile}`],
+  });
+  eggCamera = await chromium.launch({
+    executablePath,
+    args: [...baseArgs, `--use-file-for-fake-video-capture=${eggVideoFile}`],
+  });
   textCamera = await chromium.launch({
     executablePath,
     args: [...baseArgs, `--use-file-for-fake-video-capture=${textVideoFile}`],
@@ -464,6 +500,230 @@ try {
     await closeContext(context);
   }
 
+  // Barcode type lock (C4, C5, C7, C10) and the code chooser (C1 to C3, C8,
+  // C9). EAN_VALUE is code 1 in the pair clip: nearest the frame centre.
+  const EAN_VALUE = "4006381333931";
+  // Init scripts are sent as source, so each stored value is its own function.
+  const seedTypeQr = () => localStorage.setItem("code-type-v1", "qr");
+  const seedTypeLinear = () => localStorage.setItem("code-type-v1", "linear");
+  const seedTypeInvalid = () => localStorage.setItem("code-type-v1", "barcode");
+  const seedQuarterArea = () => localStorage.setItem("scan-area-v1", JSON.stringify({ barcode: "1/4", text: "1/4" }));
+  // Records every modal opened, so a run can prove the chooser never opened.
+  const recordModals = () => {
+    const showModal = HTMLDialogElement.prototype.showModal;
+    window.__modals = [];
+    HTMLDialogElement.prototype.showModal = function () {
+      window.__modals.push(this.id);
+      return showModal.call(this);
+    };
+  };
+  const historyValues = (page) => page.evaluate(() =>
+    JSON.parse(localStorage.getItem("scan-history-v1") ?? "[]").map((entry) => entry.value));
+  const typeState = (page) => page.evaluate(() => {
+    const control = document.querySelector("#ctrl-type");
+    return {
+      label: control.textContent.trim(),
+      name: control.getAttribute("aria-label"),
+      locked: control.hasAttribute("data-locked"),
+      hidden: control.hidden,
+      stored: localStorage.getItem("code-type-v1"),
+      pill: document.querySelector("#pill").textContent,
+    };
+  });
+  const expectEqual = (label, actual, expected) => {
+    if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+      problems.push(`${label}: got ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}`);
+    }
+  };
+  const lockedResult = async (browser, scheme, device, init, expected, label) => {
+    const { context, page } = await newPage(browser, scheme, { clipboard: true, device, init: [recordModals, ...init] });
+    await startCamera(page);
+    await page.locator("#result[open]").waitFor({ timeout: 15000 });
+    expectEqual(`${label} value`, await page.locator("#result-value").inputValue(), expected);
+    expectEqual(`${label} modals`, await page.evaluate(() => window.__modals), ["result"]);
+    await closeContext(context);
+  };
+
+  const typeLockShots = async (scheme, device, prefix) => {
+    const { context, page } = await newPage(plainCamera, scheme, { device });
+    await startCamera(page);
+    await page.locator("#pill", { hasText: "Point at a barcode" }).waitFor();
+    expectEqual(`${prefix}${scheme} type default`, await typeState(page), {
+      label: "Type: All", name: "Type: All, reads every code", locked: false, hidden: false, stored: null, pill: "Point at a barcode",
+    });
+    await page.locator("#ctrl-type").click();
+    if (await page.locator("#pill").textContent() !== "Get ready") problems.push(`${prefix}${scheme}: Type change did not pause`);
+    await page.locator("#pill", { hasText: "Point at a barcode. QR is off." }).waitFor();
+    expectEqual(`${prefix}${scheme} type barcode`, await typeState(page), {
+      label: "Type: Barcode", name: "Type: Barcode, reads barcodes only, not QR codes", locked: true, hidden: false,
+      stored: "linear", pill: "Point at a barcode. QR is off.",
+    });
+    await shot(page, `11-type-lock-${prefix}barcode-${scheme}.png`);
+    await page.locator("#ctrl-type").click();
+    await page.locator("#pill", { hasText: "Point at a QR code" }).waitFor();
+    expectEqual(`${prefix}${scheme} live`, await page.locator("#live").textContent(), "Reading QR codes only.");
+    await checkLayout(page, "scanning");
+    await shot(page, `11-type-lock-${prefix}qr-${scheme}.png`);
+    // C7: the lock survives a reload.
+    await page.reload();
+    await startCamera(page);
+    await page.locator("#pill", { hasText: "Point at a QR code" }).waitFor();
+    expectEqual(`${prefix}${scheme} type after reload`, (await typeState(page)).label, "Type: QR");
+    await page.locator("#ctrl-area").click();
+    await page.locator("#pill", { hasText: "Line up one QR code in the frame" }).waitFor();
+    // The 8-second hint names the lock.
+    await page.locator("#pill", { hasText: "Only QR codes are read. Tap Type to change." }).waitFor({ timeout: 12000 });
+    // Text mode shows Pattern in the slot, never Type.
+    await page.locator("#mode-text").click();
+    if (!(await typeState(page)).hidden) problems.push(`${prefix}${scheme}: Type visible in Text mode`);
+    await closeContext(context);
+  };
+
+  const chooserShots = async (scheme, device, prefix) => {
+    {
+      const { context, page } = await newPage(pairCamera, scheme, { clipboard: true, device });
+      await startCamera(page);
+      await page.locator("#chooser[open]").waitFor({ timeout: 15000 });
+      const state = await page.evaluate(() => {
+        const sheet = document.querySelector("#chooser-sheet").getBoundingClientRect();
+        const badges = [...document.querySelectorAll(".marker-badge")].map((node) => node.getBoundingClientRect());
+        return {
+          title: document.querySelector("#chooser-title").textContent,
+          body: document.querySelector("#chooser-body").textContent,
+          rows: [...document.querySelectorAll("#chooser-list button")].map((b) => b.getAttribute("aria-label")),
+          focus: document.activeElement?.getAttribute("aria-label"),
+          markers: badges.length,
+          outlines: document.querySelectorAll(".outline-line").length,
+          focusable: document.querySelectorAll("#chooser-markers button, #chooser-markers [tabindex], #chooser-markers a").length,
+          badgesClear: badges.every((b) => b.width >= 48 && b.height >= 48 && b.left >= -1 && b.right <= innerWidth + 1 &&
+            (sheet.top <= 1 ? b.right <= sheet.left + 1 : b.bottom <= sheet.top + 1)),
+          pill: document.querySelector("#pill").textContent,
+          dimmed: getComputedStyle(document.querySelector("#chooser"), "::backdrop").backgroundColor,
+          history: localStorage.getItem("scan-history-v1"),
+        };
+      });
+      expectEqual(`${prefix}${scheme} chooser`, state, {
+        title: "2 codes found",
+        body: "Choose the one to copy.",
+        rows: [`1, EAN-13, ${EAN_VALUE}`, `2, QR code, ${QR_VALUE}`],
+        focus: `1, EAN-13, ${EAN_VALUE}`,
+        markers: 2,
+        outlines: 2,
+        focusable: 0,
+        badgesClear: true,
+        pill: "",
+        dimmed: "rgba(0, 0, 0, 0)",
+        history: null,
+      });
+      await shot(page, `12-chooser-${prefix}${scheme}.png`);
+      // C9: keyboard order is row 1, row 2, Scan again.
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Tab");
+      expectEqual(`${prefix}${scheme} chooser tab order`, await page.evaluate(() => document.activeElement?.id), "btn-chooser-again");
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("Shift+Tab");
+      // C1: pick the EAN-13 row.
+      await page.keyboard.press("Enter");
+      await page.locator("#result[open]").waitFor();
+      await page.locator("#result-status[data-state='copied']").waitFor();
+      expectEqual(`${prefix}${scheme} C1 value`, await page.locator("#result-value").inputValue(), EAN_VALUE);
+      expectEqual(`${prefix}${scheme} C1 clipboard`, await page.evaluate(() => navigator.clipboard.readText()), EAN_VALUE);
+      expectEqual(`${prefix}${scheme} C1 history`, await historyValues(page), [EAN_VALUE]);
+      expectEqual(`${prefix}${scheme} C1 chooser closed`, await page.evaluate(() => document.querySelector("#chooser").open), false);
+      await shot(page, `12-chooser-${prefix}picked-${scheme}.png`);
+      // F5: Scan again ignores both listed codes for the cooldown.
+      await page.locator("#btn-scan-again").click();
+      await page.locator("#pill", { hasText: "Get ready" }).waitFor();
+      await page.waitForTimeout(1900);
+      if (await page.evaluate(() => document.querySelector("#chooser").open || document.querySelector("#result").open)) {
+        problems.push(`${prefix}${scheme}: a listed code was read again inside the cooldown`);
+      }
+      await closeContext(context);
+    }
+    {
+      // C2: tap the QR marker on the frozen frame.
+      const { context, page } = await newPage(pairCamera, scheme, { clipboard: true, device });
+      await startCamera(page);
+      await page.locator("#chooser[open]").waitFor({ timeout: 15000 });
+      await page.locator(".marker-badge").nth(1).click();
+      await page.locator("#result-status[data-state='copied']").waitFor();
+      expectEqual(`${prefix}${scheme} C2 value`, await page.locator("#result-value").inputValue(), QR_VALUE);
+      expectEqual(`${prefix}${scheme} C2 history`, await historyValues(page), [QR_VALUE]);
+      await closeContext(context);
+    }
+    {
+      // C2 by the code's own box, and C3: Escape dismisses without saving.
+      const { context, page } = await newPage(pairCamera, scheme, { clipboard: true, device });
+      await startCamera(page);
+      await page.locator("#chooser[open]").waitFor({ timeout: 15000 });
+      await page.keyboard.press("Escape");
+      await page.locator("#chooser:not([open])").waitFor({ state: "attached" });
+      expectEqual(`${prefix}${scheme} C3 state`, await page.evaluate(() => ({
+        focus: document.activeElement?.id,
+        pill: document.querySelector("#pill").textContent,
+        history: localStorage.getItem("scan-history-v1"),
+        result: document.querySelector("#result").open,
+      })), { focus: "ctrl-type", pill: "Get ready", history: null, result: false });
+      // The listed codes stay ignored for 2 s after closing, then the
+      // chooser comes back.
+      await page.waitForTimeout(1700);
+      if (await page.evaluate(() => document.querySelector("#chooser").open)) problems.push(`${prefix}${scheme}: chooser reopened inside the cooldown`);
+      await page.locator("#chooser[open]").waitFor({ timeout: 15000 });
+      // Tap the middle of a code's box (not its badge) that the sheet leaves
+      // in view; a code under the sheet is still reachable by its row.
+      const tap = await page.evaluate(() => {
+        const sheet = document.querySelector("#chooser-sheet").getBoundingClientRect();
+        const badges = [...document.querySelectorAll(".marker-badge")].map((node) => node.getBoundingClientRect());
+        for (const node of document.querySelectorAll(".marker-box")) {
+          const r = node.getBoundingClientRect();
+          const x = r.left + r.width / 2;
+          const y = r.top + r.height / 2;
+          const underBadge = badges.some((b) => x >= b.left && x <= b.right && y >= b.top && y <= b.bottom);
+          if (document.elementFromPoint(x, y) === node && !underBadge && (sheet.top <= 1 ? x < sheet.left : y < sheet.top)) return { x, y };
+        }
+        return null;
+      });
+      if (!tap) problems.push(`${prefix}${scheme}: no code box in view`);
+      else {
+        await page.mouse.click(tap.x, tap.y);
+        await page.locator("#result[open]").waitFor();
+        expectEqual(`${prefix}${scheme} box tap`, await page.locator("#result-value").inputValue(), EAN_VALUE);
+      }
+      await closeContext(context);
+    }
+  };
+
+  for (const scheme of ["light", "dark"]) {
+    await typeLockShots(scheme, iphone, "");
+    await chooserShots(scheme, iphone, "");
+    await typeLockShots(scheme, { ...ipad, viewport: { width: 820, height: 1180 } }, "ipad-");
+    await chooserShots(scheme, ipad, "ipad-");
+  }
+  await chooserShots("dark", phoneLandscape, "iphone-landscape-");
+  // C4, C5: a lock reads only its own type, with no chooser.
+  await lockedResult(pairCamera, "light", iphone, [seedTypeQr], QR_VALUE, "C4 Type QR");
+  await lockedResult(pairCamera, "dark", iphone, [seedTypeLinear], EAN_VALUE, "C5 Type Barcode");
+  // C7: an invalid stored value reads as All, so the chooser opens.
+  {
+    const { context, page } = await newPage(pairCamera, "light", { device: iphone, init: [seedTypeInvalid] });
+    await startCamera(page);
+    expectEqual("C7 invalid stored type", (await typeState(page)).label, "Type: All");
+    await page.locator("#chooser[open]").waitFor({ timeout: 15000 });
+    await closeContext(context);
+  }
+  // C8: Area 1/4 holds only the EAN-13; the QR code is outside the guide.
+  await lockedResult(pairCamera, "light", iphone, [seedQuarterArea], EAN_VALUE, "C8 Area 1/4");
+  // C10: QR and Data Matrix side by side; Type QR reads only the QR code.
+  await lockedResult(eggCamera, "dark", iphone, [seedTypeQr], QR_VALUE, "C10 Type QR");
+  {
+    const { context, page } = await newPage(eggCamera, "dark", { device: iphone });
+    await startCamera(page);
+    await page.locator("#chooser[open]").waitFor({ timeout: 15000 });
+    expectEqual("C10 Type All lists both", await page.locator("#chooser-list button").evaluateAll((rows) => rows.map((b) => b.getAttribute("aria-label"))),
+      [`1, QR code, ${QR_VALUE}`, `2, Data Matrix, ${DM_VALUE}`]);
+    await closeContext(context);
+  }
+
   // Text mode: pattern panel, scanning, a match, and History with a Text row.
   const textShots = async (scheme, device, prefix) => {
     const name = (n, state) => (prefix ? `${prefix}text-${state}-${scheme}.png` : `${n}-text-${state}-${scheme}.png`);
@@ -627,6 +887,8 @@ try {
   }
 } finally {
   await textCamera?.close();
+  await pairCamera?.close();
+  await eggCamera?.close();
   await plainCamera?.close();
   await barcodeCamera?.close();
   server.kill();

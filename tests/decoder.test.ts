@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { pickClosestInArea, type Detection } from "../src/decoder.ts";
+import { codesInArea } from "../src/code-choice.ts";
+import type { Detection } from "../src/decoder.ts";
 import { nextScanArea, readScanAreas, SCAN_AREA_KEY } from "../src/scan-area.ts";
 
 const detection = (value: string, x: number, y: number): Detection => ({
@@ -13,10 +14,10 @@ test("scan area picks the nearest centre inside any rectangle", () => {
   const outside = detection("outside", 65, 14);
   const farther = detection("farther", 30, 25);
   const nearest = detection("nearest", 70, 35);
-  assert.equal(pickClosestInArea([outside, farther, nearest], band), nearest);
-  assert.equal(pickClosestInArea([outside, detection("", 70, 35)], band), undefined);
-  assert.equal(pickClosestInArea([detection("edge", 15, 15)], band)?.rawValue, "edge");
-  assert.equal(pickClosestInArea([detection("inside", 70, 65)], { x: 20, y: 20, width: 100, height: 100 })?.rawValue, "inside");
+  assert.equal(codesInArea([outside, farther, nearest], band)[0], nearest);
+  assert.equal(codesInArea([outside, detection("", 70, 35)], band)[0], undefined);
+  assert.equal(codesInArea([detection("edge", 15, 15)], band)[0]?.rawValue, "edge");
+  assert.equal(codesInArea([detection("inside", 70, 65)], { x: 20, y: 20, width: 100, height: 100 })[0]?.rawValue, "inside");
 });
 
 test("scan area cycles in order and validates per-mode storage and migration", () => {

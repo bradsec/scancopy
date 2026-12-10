@@ -14,15 +14,16 @@ Tap Start camera, point at a code, and the app copies the value to the clipboard
 - **Light**: turns the torch on or off, when the camera supports it.
 - **History**: the last 50 scans on this device. Tap a row to copy it again, or use Clear all.
 - **Area**: cycles the scan guide height through 1/1, 2/3, 1/2, and 1/4 of its width. Each mode remembers its own size. Use a small area to pick one code out of a tightly packed list.
+- **Type** (Barcode mode): cycles All, Barcode, and QR. Barcode reads linear barcodes only, QR reads QR codes only, and All reads every format. The choice is remembered, and the status pill names an active lock.
 - **Pattern** (Text mode): choose what text to look for.
 - **Pinch**: zoom the camera. Uses the camera's own zoom when the browser offers it, otherwise a digital zoom up to 4x. The level shows briefly at the bottom of the scan guide. The page itself does not zoom.
 - **Zoom** (after a pinch): shows the zoom level, such as 1.5x. Tap it to go back to the default zoom.
 
-After Scan again, a mode or Area change, or closing a panel, detection pauses for 1.5 seconds ("Get ready") so you can re-aim. Scan again also ignores the code you just scanned for 2 seconds.
+After Scan again, a mode, Type, or Area change, or closing a panel, detection pauses for 1.5 seconds ("Get ready") so you can re-aim. Scan again also ignores the code you just scanned for 2 seconds; after the code chooser, every code it listed is ignored for 2 seconds.
 
 ### Barcode mode
 
-Reads EAN-13, EAN-8, UPC-A, UPC-E, Code 128, Code 39, Code 93, ITF, Codabar, QR, Data Matrix, PDF417, and Aztec. At Area 1/1 the whole camera frame is scanned and the code nearest the centre wins. At smaller sizes only codes inside the guide count. URLs are shown and copied as text, never opened.
+Reads EAN-13, EAN-8, UPC-A, UPC-E, Code 128, Code 39, Code 93, ITF, Codabar, QR, Data Matrix, PDF417, and Aztec. At Area 1/1 every code visible in the camera view counts; at smaller sizes only codes inside the guide count. When one frame holds two or more different codes, the frame freezes, each code gets a numbered outline, and a sheet lists them nearest the centre first. Tap a row or an outline to copy that code, or Scan again to copy nothing. Type Barcode reads EAN-13, EAN-8, UPC-A, UPC-E, Code 128, Code 39, Code 93, ITF, and Codabar; Type QR reads QR codes only; Data Matrix, PDF417, and Aztec are read only under All. URLs are shown and copied as text, never opened.
 
 ### Text mode
 
@@ -64,7 +65,7 @@ Requires Node 22.12 or later and npm.
 - `npm run build`: typecheck and build static files into `dist/`.
 - `npm run preview`: preview the build locally.
 - `npm run typecheck`: typecheck without emitting files.
-- `npm test`: unit tests for pattern matching, scan-area decoding, OCR preprocessing, and read confirmation (`node --test`, no extra dependencies).
+- `npm test`: unit tests for pattern matching, scan-area decoding, code type and chooser logic, OCR preprocessing, and read confirmation (`node --test`, no extra dependencies).
 - `scripts/icons.sh`: regenerate icons and the social image from `public/icons/icon.svg` with Inkscape and ImageMagick.
 - `node scripts/screens.mjs`: after `npm run build`, capture iPhone and tablet screenshots in both themes into `docs/product-interface/screens/`, with layout checks (no overlap, nothing scrolled, decoding still works). The fake camera clips come from `scripts/make-test-video.py` and `scripts/make-text-video.py` (the second needs Python Pillow and the DejaVu Sans font). Needs Playwright with Chromium; set `PLAYWRIGHT_MODULE` and `CHROMIUM_PATH` if they are not resolvable as `playwright` and its default browser.
 

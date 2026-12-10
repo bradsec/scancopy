@@ -144,11 +144,14 @@ instant color change. Haptic vibration still fires (not visual motion).
   and the top of the bottom controls, with 12px clearance on each side.
   Scan area cycles height through 1/1, 2/3, 1/2, and 1/4 of the mode's
   guide width, capped by the free band's height. The guide collapses if
-  no band remains. Barcode decodes the full frame at 1/1; smaller sizes
-  decode only the guide and accept code centers inside it. Text always OCRs
+  no band remains. Barcode decodes the full frame at 1/1 and accepts code
+  centers inside the visible camera view; smaller sizes decode only the
+  guide and accept code centers inside it. Text always OCRs
   only the guide. Each mode persists its own size; defaults are Barcode 1/1
   and Text 1/4.
 - Under 560px height, the Pattern control and mode switch sit side by side.
+- Barcode mode shows the Type control where Text mode shows the Pattern
+  control, so both modes give the guide the same band.
 
 ## Components
 
@@ -183,7 +186,9 @@ All interactive targets at least 48 x 48 CSS px (WCAG 2.2 SC 2.5.8 needs
 - **Status pill**: over video, top center below the safe area, rgba(0,0,0,
   0.55) fill, white `type-small`, `radius-pill`. Non-interactive. It and
   the Text-mode pattern summary stack in one column, so enlarged text
-  pushes the summary down instead of overlapping it.
+  pushes the summary down instead of overlapping it. Under a Type lock the
+  pill names it (`Point at a QR code`, `Point at a barcode. QR is off.`)
+  and the 8-second hint names the lock instead of the generic hint.
 - **Viewfinder**: four 28px L-shaped corners, 4px stroke, white. Lock
   state: corners turn `cam-lock` and contract 6px inward over `dur-fast`.
 - **Detected outline**: polygon from the detector's corner points, 4px
@@ -217,6 +222,27 @@ All interactive targets at least 48 x 48 CSS px (WCAG 2.2 SC 2.5.8 needs
   "Pattern: {pattern}" clamped to 2 lines; the accessible name holds the
   full pattern. Replaced by "Try again" when the text scanner failed to
   load.
+- **Type control** (Barcode mode only): the Pattern control component in
+  the same slot above the mode switch. Label `Type: All`, `Type: Barcode`,
+  or `Type: QR`; tap cycles All, Barcode, QR. Barcode and QR add a 2px
+  inset `cam-accent` edge; the label carries the state. Name starts with
+  the label and spells out the effect ("Type: QR, reads QR codes only").
+  Each change saves (`code-type-v1`), announces, and pauses detection
+  1.5 seconds. Barcode reads EAN-13, EAN-8, UPC-A, UPC-E, Code 128,
+  Code 39, Code 93, ITF, Codabar; QR reads QR only; Data Matrix, PDF417,
+  and Aztec only under All.
+- **Number badge**: 32px circle, `cam-lock` fill, 2px #0B1020 edge,
+  #0B1020 `type-body` 600 tabular number. Pressed (frame only): #0B1020
+  fill, `cam-lock` number.
+- **Code chooser**: full-viewport modal dialog, transparent backdrop, no
+  `frozen-dim`. Top: an `aria-hidden` marker layer with every candidate's
+  detected outline and number badge, pointer targets at least 48 x 48
+  (badge above box, smaller box above larger). Bottom: result-sheet look
+  with heading "{n} codes found", muted "Choose the one to copy.", History
+  rows led by the number badge (format tag, value), and a full-width
+  secondary Scan again. Focus starts on row 1. Escape equals Scan again.
+  Backdrop taps do nothing. Landscape under 560px tall and at least 600px
+  wide: end side sheet, min(360px, 45vw), fade only.
 - **Pattern summary**: non-interactive camera chrome below the status
   pill, "Looking for {pattern}", hidden while the panel or result is open.
 - **OCR progress bar**: 6px determinate bar, shown only while the loader
@@ -265,6 +291,12 @@ All interactive targets at least 48 x 48 CSS px (WCAG 2.2 SC 2.5.8 needs
   that matches empty text or any single character is refused. Removing
   the active pattern pauses Text scanning. Progress shows a percentage
   only when the loader reports one. OCR files load from this site only.
+- The chooser opens only for 2 or more distinct values inside the guide
+  region; one code always follows the single-read flow.
+- Nothing is copied or saved until the user picks. Copy runs inside the
+  pick gesture.
+- After a chooser pick or dismissal, every listed value is ignored for the
+  rescan cooldown.
 
 ## Open items
 
@@ -278,5 +310,6 @@ All interactive targets at least 48 x 48 CSS px (WCAG 2.2 SC 2.5.8 needs
 - Dark-mode white value label: verify glare is acceptable at night on a
   real device; fallback is `surface` + `text` in dark mode.
 - App icon and favicon: TBD (graphic designer).
-- Choice when several codes are in frame: proposed "closest to frame
-  center"; TBD with engineering.
+- Several codes in frame: chooser for 2+ distinct values
+  (22-code-choice-design.md). Partial frame reads (only one of two codes
+  decoded) need measuring on real labels.

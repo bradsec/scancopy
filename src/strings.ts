@@ -59,6 +59,30 @@ export const S = {
   CTRL_ZOOM_ARIA: (level: string) => `${level}x, reset zoom`,
   CTRL_HISTORY_ARIA: (count: number) => `History, ${count} ${count === 1 ? "scan" : "scans"}`,
 
+  // Barcode type lock and code chooser, from
+  // docs/product-interface/22-code-choice-design.md.
+  TYPE_CTRL: (label: string) => `Type: ${label}`,
+  TYPE_LABELS: { all: "All", linear: "Barcode", qr: "QR" },
+  TYPE_ARIA: {
+    all: "Type: All, reads every code",
+    linear: "Type: Barcode, reads barcodes only, not QR codes",
+    qr: "Type: QR, reads QR codes only",
+  },
+  LIVE_TYPE: {
+    all: "Reading all codes.",
+    linear: "Reading barcodes only, not QR codes.",
+    qr: "Reading QR codes only.",
+  },
+  PILL_SCANNING_LINEAR: "Point at a barcode. QR is off.",
+  PILL_SCANNING_QR: "Point at a QR code",
+  PILL_AREA_LINEAR: "Line up one barcode in the frame",
+  PILL_AREA_QR: "Line up one QR code in the frame",
+  PILL_HINT_LINEAR: "QR codes are skipped. Tap Type to change.",
+  PILL_HINT_QR: "Only QR codes are read. Tap Type to change.",
+  CHOOSER_TITLE: (count: number) => `${count} codes found`,
+  CHOOSER_BODY: "Choose the one to copy.",
+  CHOOSER_ROW_ARIA: (n: number, format: string, value: string) => `${n}, ${format}, ${value}`,
+
   RESULT_HEADING_SR: "Scanned",
   STATUS_COPIED: "Copied to clipboard",
   STATUS_NOT_COPIED: "Not copied yet. Tap Copy.",

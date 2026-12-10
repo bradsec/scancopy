@@ -105,6 +105,9 @@
         </div>
         <div id="camera-bottom" class="camera-bottom">
           <div class="mode-row">
+            <button id="ctrl-type" class="pattern-ctrl" type="button">
+              <span id="ctrl-type-label" class="pattern-ctrl-label" aria-hidden="true"></span>
+            </button>
             <button id="ctrl-pattern" class="pattern-ctrl" type="button" hidden>
               <span id="ctrl-pattern-label" class="pattern-ctrl-label" aria-hidden="true"></span>
             </button>
@@ -158,6 +161,17 @@
         <div class="action-row">
           <button id="btn-copy" class="btn btn-secondary" type="button"></button>
           <button id="btn-scan-again" class="btn btn-primary" type="button"></button>
+        </div>
+      </dialog>
+
+      <dialog id="chooser" class="chooser" aria-labelledby="chooser-title" aria-describedby="chooser-body">
+        <div id="chooser-live" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
+        <div id="chooser-markers" class="chooser-markers" aria-hidden="true"></div>
+        <div id="chooser-sheet" class="chooser-sheet">
+          <h2 id="chooser-title" class="sheet-heading"></h2>
+          <p id="chooser-body" class="small muted"></p>
+          <ul id="chooser-list" class="chooser-list"></ul>
+          <button id="btn-chooser-again" class="btn btn-secondary" type="button"></button>
         </div>
       </dialog>
 

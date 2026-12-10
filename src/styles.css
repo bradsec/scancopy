@@ -650,7 +650,8 @@ dialog.closing::backdrop {
   }
 }
 
-.sheet[open] {
+.sheet[open],
+.chooser-sheet {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -919,6 +920,7 @@ dialog.closing::backdrop {
 @media (min-width: 600px) {
   .message,
   .sheet[open],
+  .chooser-sheet,
   .panel[open] {
     width: min(100%, 420px);
   }
@@ -1056,6 +1058,13 @@ dialog.closing::backdrop {
   outline: 3px solid #fff;
   outline-offset: 0;
   box-shadow: 0 0 0 5px #000;
+}
+/* Type control under a lock: a redundant edge; the label carries the state. */
+.pattern-ctrl[data-locked] {
+  box-shadow: inset 0 0 0 2px var(--cam-accent);
+}
+.keyboard-input .pattern-ctrl[data-locked]:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--cam-accent), 0 0 0 5px #000;
 }
 .camera-bottom .camera-bar {
   padding-top: var(--space-2);
@@ -1373,5 +1382,172 @@ dialog.closing::backdrop {
   .advanced > summary::before,
   .chars-field input::before {
     transition: none;
+  }
+}
+
+/* Barcode mode: code chooser. A full-viewport modal over the frozen frame,
+   which stays undimmed so the numbered outlines read. */
+.chooser[open] {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  animation: none;
+}
+.chooser::backdrop,
+.chooser[open]::backdrop {
+  background: transparent;
+  animation: none;
+}
+.chooser.closing {
+  animation: none;
+}
+.chooser-markers {
+  position: absolute;
+  inset: 0;
+  padding: var(--safe-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  animation: fade-in var(--dur-fast) var(--ease-out);
+}
+.chooser-sheet {
+  position: relative;
+  animation: sheet-in var(--dur-base) var(--ease-out);
+}
+.chooser.closing .chooser-sheet {
+  animation: sheet-out var(--dur-base) var(--ease-in) forwards;
+}
+.chooser.closing .chooser-markers {
+  animation: fade-out var(--dur-base) var(--ease-in) forwards;
+}
+.chooser-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  margin: 0 calc(-1 * var(--pad-right)) 0 calc(-1 * var(--pad-left));
+  padding: 0;
+  border-top: 1px solid var(--divider);
+}
+.chooser-row {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-3);
+}
+.chooser-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.chooser-sheet > .btn {
+  margin-top: var(--space-1);
+}
+.badge {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 2px solid var(--on-cam-accent);
+  border-radius: 50%;
+  background: var(--cam-lock);
+  color: var(--on-cam-accent);
+  font-size: 1.0625rem;
+  line-height: 1;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.chooser-outlines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+/* Matches the outline strokeOutline burns into the frame. */
+.outline-edge,
+.outline-line {
+  fill: none;
+  stroke-linejoin: round;
+}
+.outline-edge {
+  stroke: var(--on-cam-accent);
+  stroke-width: 8px;
+}
+.outline-line {
+  stroke: var(--cam-lock);
+  stroke-width: 4px;
+}
+.marker-box,
+.marker-badge {
+  position: absolute;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.marker-box {
+  left: var(--x);
+  top: var(--y);
+  width: var(--w);
+  height: var(--h);
+}
+.marker-badge {
+  left: calc(var(--x) - 24px);
+  top: calc(var(--y) - 24px);
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+}
+.marker-badge.pressed .badge {
+  background: var(--on-cam-accent);
+  color: var(--cam-lock);
+}
+/* Landscape phone: an end side sheet keeps the frame visible beside it. */
+@media (max-height: 559px) and (min-width: 600px) {
+  .chooser[open] {
+    flex-direction: row;
+    justify-content: flex-end;
+    align-items: stretch;
+  }
+  .chooser-sheet {
+    width: calc(min(360px, 45vw) + env(safe-area-inset-right));
+    height: 100%;
+    max-height: none;
+    margin: 0;
+    padding-top: var(--safe-top);
+    padding-left: var(--space-4);
+    border-radius: var(--radius-sheet) 0 0 var(--radius-sheet);
+    animation: fade-in var(--dur-base) var(--ease-out);
+  }
+  .chooser-list {
+    margin-left: calc(-1 * var(--space-4));
+  }
+  .chooser.closing .chooser-sheet {
+    animation: fade-out var(--dur-base) var(--ease-in) forwards;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chooser-sheet,
+  .chooser-markers {
+    animation: fade-in var(--dur-fast) linear;
+  }
+  .chooser.closing .chooser-sheet,
+  .chooser.closing .chooser-markers {
+    animation: fade-out var(--dur-fast) linear forwards;
+  }
+}
+@media (forced-colors: active) {
+  .outline-edge,
+  .outline-line {
+    stroke: CanvasText;
+  }
+  .badge {
+    border-color: CanvasText;
   }
 }
