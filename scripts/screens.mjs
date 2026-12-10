@@ -151,6 +151,24 @@ const denyCamera = () => {
     Promise.reject(new DOMException("Permission denied", "NotAllowedError"));
 };
 
+const fakeSpeech = () => {
+  window.speechCalls = [];
+  window.SpeechSynthesisUtterance = class {
+    constructor(text) { this.text = text; }
+  };
+  Object.defineProperty(window, "speechSynthesis", { configurable: true, value: {
+    getVoices: () => [{ lang: "en-AU" }],
+    cancel: () => window.speechCalls.push("cancel"),
+    pause: () => window.speechCalls.push("pause"),
+    resume: () => window.speechCalls.push("resume"),
+    speak: (utterance) => {
+      window.speechCalls.push(utterance);
+      queueMicrotask(() => utterance.onstart?.());
+    },
+  } });
+  Element.prototype.scrollIntoView = function (options) { window.speechScroll = options; };
+};
+
 // Chromium's fake media UI reports camera permission as granted, which makes
 // the app start the camera on load (the return-visit path). Report "prompt"
 // so each run begins at the Start screen like a first visit.
@@ -270,7 +288,7 @@ try {
 
   for (const scheme of ["light", "dark"]) {
     {
-      const { context, page } = await newPage(readCamera, scheme, { device: iphone, clipboard: true });
+      const { context, page } = await newPage(readCamera, scheme, { device: iphone, clipboard: true, init: [fakeSpeech] });
       await startCamera(page);
       await page.locator("#mode-read").click();
       if (await page.locator("#ctrl-area").isVisible() || await page.locator("#ctrl-type").isVisible()) problems.push(`${scheme}: Read shows Area or Type`);
@@ -285,6 +303,20 @@ try {
       if (!readText.includes("Read every word") || !readText.includes("Open the pack")) problems.push(`${scheme}: Read text ${JSON.stringify(readText)}`);
       if (!await page.locator("#read-result-title:focus").count()) problems.push(`${scheme}: reader title lacks focus`);
       if (!await page.locator("#read-result-text p, #read-result-text h2, #read-result-text ol").count()) problems.push(`${scheme}: reader lacks semantic text`);
+      if (await page.locator("#read-aloud").textContent() !== "Read aloud") problems.push(`${scheme}: Read aloud label missing`);
+      await page.locator("#read-aloud").click();
+      await page.waitForFunction(() => document.querySelector("#read-aloud").textContent === "Pause");
+      if (await page.locator(".reader-sentence-current").count() !== 1 || !await page.locator("#read-larger").isHidden() || await page.locator("#read-stop").isHidden()) problems.push(`${scheme}: speech start controls or highlight`);
+      if (await page.evaluate(() => window.speechScroll?.behavior) !== "instant") problems.push(`${scheme}: reduced motion speech scroll`);
+      const firstSentence = await page.locator(".reader-sentence-current").textContent();
+      await page.locator("#read-aloud").click();
+      if (await page.locator("#read-aloud").textContent() !== "Resume") problems.push(`${scheme}: Pause label`);
+      await page.locator("#read-aloud").click();
+      await page.evaluate(() => window.speechCalls.find((call) => typeof call === "object").onend());
+      await page.waitForFunction((first) => document.querySelector(".reader-sentence-current")?.textContent !== first, firstSentence);
+      if (await page.locator("#read-aloud").textContent() !== "Pause") problems.push(`${scheme}: Resume label or sentence advance`);
+      await page.locator("#read-stop").click();
+      if (await page.locator("#read-aloud").textContent() !== "Read aloud" || await page.locator(".reader-sentence-current").count()) problems.push(`${scheme}: Stop did not reset`);
       if (await page.locator("#read-result-text").evaluate((node) => getComputedStyle(node).fontSize) !== "24px") problems.push(`${scheme}: reader default is not 24px`);
       for (let i = 0; i < 5; i++) await page.locator("#read-larger").click({ force: true });
       if (await page.locator("#read-result").getAttribute("data-size") !== "5" || !await page.locator("#read-larger").isDisabled()) problems.push(`${scheme}: reader upper size bound`);

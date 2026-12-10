@@ -1105,12 +1105,17 @@ dialog.closing::backdrop {
 .read-result-text li::marker { font-weight: 700; }
 .reader-unclear { background: var(--accent-tint); border-bottom: 2px dashed var(--border-control); }
 .reader-unreadable { padding: var(--space-3); border: 2px dashed var(--border-control); }
+.reader-sentence-current { background: var(--accent-tint); border-bottom: 2px solid var(--accent); }
 .reader-order-note { font-size: .8em; }
 .reader-safety { color: var(--text-muted); font-size: .875rem; line-height: 1.5; }
 .reader-dock { flex: none; padding: var(--space-2) var(--pad-right) calc(var(--space-2) + var(--safe-bottom)) var(--pad-left); border-top: 1px solid var(--divider); background: var(--surface); }
 .reader-size-controls, .reader-actions { display: flex; max-width: 40em; margin: 0 auto; gap: var(--space-2); }
 .reader-size-controls { justify-content: space-between; margin-bottom: var(--space-2); }
 .reader-size-controls .btn { min-width: 56px; min-height: 56px; }
+.reader-size-controls #read-aloud { flex: 1; }
+#read-speech-status { max-width: 40em; margin: 0 auto var(--space-1); font-size: .875rem; }
+#read-speech-status:empty { display: none; }
+#read-show-current:not([hidden]) { display: block; max-width: 40em; margin: 0 auto var(--space-1); }
 .reader-actions .btn { flex: 1; min-height: 64px; }
 #read-copy-status { max-width: 40em; margin: var(--space-1) auto 0; font-size: .875rem; }
 #read-copy-status:empty { display: none; }

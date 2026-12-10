@@ -11,6 +11,8 @@ import { TextReader } from "./ocr.ts";
 import { readGuideCrop, cropReadStill } from "./read-crop.ts";
 import { structurePage, type MarkedWord, type ReadDocument } from "./read-structure.ts";
 import { readText } from "./read-history.ts";
+import { sentenceChunks, speechUnits } from "./read-sentences.ts";
+import { ReadSpeech, type SpeechEngine, type SpeechState } from "./speech.ts";
 import { PatternStore } from "./pattern-store.ts";
 import { matchCustomPattern } from "./pattern-matcher.ts";
 import { confirmTextRead } from "./text-confirm.ts";
@@ -143,6 +145,10 @@ const el = {
   readSafety: $("read-safety"),
   readSmaller: $<HTMLButtonElement>("read-smaller"),
   readLarger: $<HTMLButtonElement>("read-larger"),
+  readAloud: $<HTMLButtonElement>("read-aloud"),
+  readStop: $<HTMLButtonElement>("read-stop"),
+  readShowCurrent: $<HTMLButtonElement>("read-show-current"),
+  readSpeechStatus: $("read-speech-status"),
   readCopy: $<HTMLButtonElement>("read-copy"),
   readCopyStatus: $("read-copy-status"),
   readCopyFallback: $<HTMLTextAreaElement>("read-copy-fallback"),
@@ -246,6 +252,11 @@ try {
 let readToken = 0;
 let readStill: HTMLCanvasElement | null = null;
 let readDocument: ReadDocument | null = null;
+let speechTargets: HTMLElement[] = [];
+let speechState: SpeechState = "idle";
+let currentSpeechIndex = 0;
+let userScrolledReader = false;
+let speech: ReadSpeech | null = null;
 let readSize = 2;
 try {
   const saved = Number(localStorage.getItem("read-size-v1"));
@@ -595,6 +606,8 @@ function suspendCamera(): boolean {
 
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
+    if (speechState === "speaking" || speechState === "paused") announce(S.READ_STOPPED);
+    speech?.visibilityChange(true);
     if (!suspendCamera()) return;
     updateCameraControls();
     announce(S.LIVE_PAUSED);
@@ -1672,8 +1685,23 @@ function appendMarkedText(target: HTMLElement, value: string, words: readonly Ma
   target.append(document.createTextNode(value.slice(offset)));
 }
 
+function appendSpeechSentences(target: HTMLElement, value: string, words: readonly MarkedWord[]): void {
+  let offset = 0;
+  for (const sentence of sentenceChunks(value, words)) {
+    target.append(document.createTextNode(value.slice(offset, sentence.start)));
+    const span = document.createElement("span");
+    span.className = "reader-sentence";
+    appendMarkedText(span, sentence.text, sentence.words);
+    target.append(span);
+    speechTargets.push(span);
+    offset = sentence.start + sentence.text.length;
+  }
+  target.append(document.createTextNode(value.slice(offset)));
+}
+
 function renderReadDocument(readDoc: ReadDocument): void {
   el.readResultText.replaceChildren();
+  speechTargets = [];
   for (const part of readDoc.parts) {
     for (const block of part.blocks) {
       if (block.kind === "steps") {
@@ -1681,7 +1709,7 @@ function renderReadDocument(readDoc: ReadDocument): void {
         for (const step of block.steps) {
           const item = document.createElement("li");
           item.value = step.number;
-          appendMarkedText(item, step.text, step.words);
+          appendSpeechSentences(item, step.text, step.words);
           list.append(item);
         }
         el.readResultText.append(list);
@@ -1695,15 +1723,73 @@ function renderReadDocument(readDoc: ReadDocument): void {
         const note = document.createElement("p");
         note.className = "reader-unreadable";
         note.textContent = S.READ_UNREADABLE;
+        speechTargets.push(note);
         el.readResultText.append(note);
       } else {
         const element = document.createElement(block.kind === "heading" ? "h2" : "p");
-        appendMarkedText(element, block.text, block.words);
+        appendSpeechSentences(element, block.text, block.words);
         el.readResultText.append(element);
       }
     }
   }
 }
+
+function showCurrentSpeech(): void {
+  const target = speechTargets[currentSpeechIndex];
+  if (!target) return;
+  userScrolledReader = false;
+  el.readShowCurrent.hidden = true;
+  target.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+}
+
+function updateSpeech(state: SpeechState, index: number): void {
+  speechState = state;
+  currentSpeechIndex = index;
+  for (const [position, target] of speechTargets.entries()) target.classList.toggle("reader-sentence-current", position === index && state !== "idle" && state !== "error" && state !== "unavailable");
+  el.readAloud.textContent = state === "paused" ? S.READ_RESUME : state === "speaking" ? S.READ_PAUSE : S.READ_ALOUD;
+  el.readStop.hidden = state !== "speaking" && state !== "paused";
+  el.readLarger.hidden = !el.readStop.hidden;
+  if (state === "unavailable") el.readSpeechStatus.textContent = S.READ_ALOUD_NONE;
+  else if (state === "error") el.readSpeechStatus.textContent = S.READ_ALOUD_ERROR;
+  else if (state === "speaking") {
+    el.readSpeechStatus.textContent = "";
+    const target = speechTargets[index];
+    if (target && (!userScrolledReader || target.getBoundingClientRect().bottom < el.readResultScroll.getBoundingClientRect().top || target.getBoundingClientRect().top > el.readResultScroll.getBoundingClientRect().bottom)) showCurrentSpeech();
+    else el.readShowCurrent.hidden = false;
+  } else if (state === "idle") {
+    userScrolledReader = false;
+    el.readShowCurrent.hidden = true;
+  }
+}
+
+if ("speechSynthesis" in window) {
+  const engine: SpeechEngine = {
+    speak: (utterance) => window.speechSynthesis.speak(utterance as unknown as SpeechSynthesisUtterance),
+    cancel: () => window.speechSynthesis.cancel(),
+    pause: () => window.speechSynthesis.pause(),
+    resume: () => window.speechSynthesis.resume(),
+    getVoices: () => window.speechSynthesis.getVoices(),
+    get paused() { return window.speechSynthesis.paused; },
+  };
+  speech = new ReadSpeech(engine, updateSpeech);
+  el.readAloud.hidden = false;
+}
+el.readAloud.addEventListener("click", () => {
+  if (!speech || !readDocument) return;
+  if (speechState === "speaking") speech.pause();
+  else if (speechState === "paused") speech.resume();
+  else {
+    userScrolledReader = false;
+    speech.start(speechUnits(readDocument));
+  }
+});
+el.readStop.addEventListener("click", () => {
+  speech?.stop();
+  el.readSpeechStatus.textContent = S.READ_STOPPED;
+  announce(S.READ_STOPPED);
+});
+el.readShowCurrent.addEventListener("click", showCurrentSpeech);
+for (const event of ["wheel", "touchmove", "pointermove"] as const) el.readResultScroll.addEventListener(event, () => { if (speechState === "speaking") userScrolledReader = true; }, { passive: true });
 
 function updateReadSize(): void {
   el.readResult.dataset.size = String(readSize);
@@ -1737,6 +1823,7 @@ async function processRead(still: HTMLCanvasElement, token: number): Promise<voi
     el.readProcessing.close();
     readDocument = document;
     renderReadDocument(document);
+    el.readSpeechStatus.textContent = "";
     updateReadSize();
     el.readCopyStatus.textContent = "";
     el.readCopyFallback.hidden = true;
@@ -1838,6 +1925,8 @@ el.readRetake.addEventListener("click", () => {
   el.readShutter.focus();
 });
 el.readDone.addEventListener("click", () => {
+  if (speechState === "speaking" || speechState === "paused") announce(S.READ_STOPPED);
+  speech?.stop();
   readStill = null;
   readDocument = null;
   el.readResult.close();
@@ -1859,6 +1948,7 @@ el.readCopy.addEventListener("click", async () => {
   }
 });
 el.readResult.addEventListener("cancel", (event) => { event.preventDefault(); el.readDone.click(); });
+el.readResult.addEventListener("close", () => speech?.stop());
 el.ctrlPattern.addEventListener("click", () => openPatterns(el.ctrlPattern));
 el.btnOcrRetry.addEventListener("click", () => {
   if (ocrState === "failed") ensureOcr();
@@ -2209,6 +2299,10 @@ function fillStaticText(): void {
   el.readCopy.textContent = S.READ_COPY;
   el.readCopyFallback.setAttribute("aria-label", S.READ_COPY_FALLBACK);
   el.readDone.textContent = S.READ_DONE;
+  el.readAloud.textContent = S.READ_ALOUD;
+  el.readAloud.setAttribute("aria-description", S.READ_ALOUD_DESC);
+  el.readStop.textContent = S.READ_STOP;
+  el.readShowCurrent.textContent = S.READ_SHOW_CURRENT;
   el.btnOcrRetry.textContent = S.TEXT_RETRY;
   el.patternsTitle.textContent = S.PATTERN_TITLE;
   el.patternsOff.textContent = S.PATTERN_STORAGE_OFF;

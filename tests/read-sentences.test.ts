@@ -24,3 +24,9 @@ test("marks uncertain running words in speech without changing source text", () 
   assert.deepEqual(speechUnits(document).map((unit) => unit.text), ["Read 509, unclear, check the pack now."]);
   assert.equal(document.parts[0].blocks[0].text, "Read 509 now.");
 });
+
+test("unclear word at a sentence end keeps sentence boundaries", () => {
+  const word = { text: "Stop.", confidence: 30, bbox: { x0: 0, y0: 0, x1: 10, y1: 10 }, unclear: true };
+  const document: ReadDocument = { parts: [{ number: 1, blocks: [{ kind: "paragraph", text: "Stop. Go now.", words: [word] }] }], unclearWords: 1, unclearCells: 0, tableLayoutFailed: false };
+  assert.deepEqual(speechUnits(document).map((unit) => unit.text), ["Stop., unclear, check the pack", "Go now."]);
+});

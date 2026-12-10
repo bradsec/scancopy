@@ -253,3 +253,58 @@ Screens: passed, including Read capture, cancel, blank failure, and Barcode/Text
 - Real iPhone and Android layout, camera restart, OCR quality and screen-reader speech need device checks.
 - The `<script>` browser assertion covers literal DOM text, not an OCR frame containing that sequence.
 - Browser OCR did not produce uncertain words, so the visual marker was reviewed in source only.
+
+## T12
+
+Building: Read aloud for Read mode users, done means sentence playback, controls, highlighting and stop rules work in the reader.
+
+- Assumption: T12 covers the current text reader. Photo, Add more and table rendering belong to later tasks.
+- Git remains with the lead. No branch, commit, stash, reset or push was used.
+
+| Requirement | Files | Test |
+|---|---|---|
+| One utterance per sentence, preferred English voice, Pause, Resume and Stop | `src/speech.ts`, `src/main.ts` | `tests/speech.test.ts`, `scripts/screens.mjs` |
+| Current sentence highlight and reduced-motion scroll | `src/main.ts`, `src/read-sentences.ts`, `src/styles.css` | `tests/read-sentences.test.ts`, `scripts/screens.mjs` |
+| Stop on Done, reader close and hidden page | `src/main.ts`, `src/speech.ts` | `tests/speech.test.ts`, `scripts/screens.mjs` Done path |
+| Missing synthesis, no voices and utterance errors | `src/main.ts`, `src/speech.ts`, `src/strings.ts` | `tests/speech.test.ts` for no voices and errors; source review for missing synthesis |
+
+- HIGH | `speechUnits` supplies playback order; exported `sentences` supplies the matching reader spans.
+- HIGH | `ReadSpeech` owns playback state and accepts a fake engine for tests.
+- MED | Browser playback uses a mock. Device voice timing and pause behavior need real-device checks.
+- Review fix | Splitting after adding an unclear suffix merged two spoken sentences. Shared source-text chunks now keep speech and highlights aligned.
+- No dependency was added.
+- Out of scope: Photo, Add more, table rendering, speech speed and voice selection controls.
+
+Checks on the final code:
+
+```text
+rtk npm test
+1..87
+# tests 87
+# suites 0
+# pass 87
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+```
+
+```text
+rtk npm run build
+> tsc --noEmit && vite build
+✓ 51 modules transformed.
+✓ built in 103ms
+```
+
+```text
+rtk proxy env PLAYWRIGHT_MODULE=/home/mark/.npm/_npx/420ff84f11983ee5/node_modules/playwright/index.mjs node scripts/screens.mjs
+Screens: passed, including Read capture, cancel, blank failure, and Barcode/Text checks
+```
+
+- README describes sentence playback and controls. No changelog exists.
+- The first screen run failed on an incorrect test expectation about OCR sentence order; the final run passed.
+
+### Unverified
+
+- Actual audio, iPhone and Android voice behavior, VoiceOver overlap and ignored pause require device checks.
+- Missing `speechSynthesis` control hiding was reviewed in source but not exercised in a browser test.

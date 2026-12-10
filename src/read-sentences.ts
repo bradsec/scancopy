@@ -3,9 +3,26 @@ import { S } from "./strings.ts";
 
 export type SpeechUnit = { text: string; part: number; block: number; sentence: number };
 
-function sentences(text: string): string[] {
+export function sentences(text: string): string[] {
   const protectedText = text.trim().replace(/\b(Dr|Mr|Mrs|Ms|Prof|St)\./giu, "$1\u0001");
   return protectedText.split(/(?<=[.!?])\s+(?=[A-Z])/u).map((sentence) => sentence.replaceAll("\u0001", ".").trim()).filter(Boolean);
+}
+
+export function sentenceChunks<T extends { text: string; unclear: boolean }>(value: string, words: readonly T[]): { text: string; start: number; words: T[] }[] {
+  const positions: { word: T; at: number }[] = [];
+  let wordEnd = 0;
+  for (const word of words) {
+    const at = value.indexOf(word.text, wordEnd);
+    if (at < 0) continue;
+    positions.push({ word, at });
+    wordEnd = at + word.text.length;
+  }
+  let offset = 0;
+  return sentences(value).map((text) => {
+    const start = value.indexOf(text, offset);
+    offset = start + text.length;
+    return { text, start, words: positions.filter(({ at }) => at >= start && at < offset).map(({ word }) => word) };
+  });
 }
 
 function spoken(text: string): string {
@@ -32,7 +49,7 @@ export function speechUnits(document: ReadDocument): readonly SpeechUnit[] {
       const append = (text: string) => {
         if (text.trim()) units.push({ text: text.trim(), part: part.number, block: blockIndex, sentence: sentence++ });
       };
-      if (block.kind === "heading" || block.kind === "paragraph") sentences(runningText(block.text, block.words)).forEach(append);
+      if (block.kind === "heading" || block.kind === "paragraph") sentenceChunks(block.text, block.words).forEach(({ text, words }) => append(runningText(text, words)));
       else if (block.kind === "unreadable") append(S.READ_UNREADABLE);
       else if (block.kind === "steps") block.steps.forEach((step) => sentences(step.text).forEach((text, index) => append(index === 0 ? S.READ_SPEECH_STEP(step.number, text) : text)));
     });
