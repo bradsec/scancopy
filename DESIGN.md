@@ -42,12 +42,15 @@ parentheses, against the background named).
 | `border-control` | #8A8F94 (3.3:1 on white) | #6B7075 (3.3:1 on surface) | Secondary button outlines |
 | `divider` | #E2E3DF | #2A2E32 | Row separators only (decorative, not load-bearing) |
 | `accent` | #FFD23F | #FFD23F | Primary button fill, detected-code outline, viewfinder lock |
+| `accent-tint` | #FFF4C4 (`text` 16.1:1) | #3B321C (`text` 10.9:1) | Active recent row, Text history tag, option hover |
 | `on-accent` | #16181A (12.3:1 on accent) | #16181A | Text and icons on accent |
 | `accent-edge` | #16181A, 1.5px | none | Primary button outline in light mode (accent vs bg is only 1.3:1) |
 | `label-paper` | #FFFFFF | #FFFFFF | Value label background, both modes |
 | `label-ink` | #16181A (17.8:1) | #16181A | Value text on the label |
 | `success` | #1D7A3A (5.4:1 on white) | #7BD88F (9.5:1 on surface) | "Copied" status text and icon only |
 | `error` | #B3261E (6.5:1 on white) | #FF8A80 (7.3:1 on surface) | Error text, destructive action only |
+| `error-tint` | #FCE9E7 (`text` 15.2:1, `error` 5.6:1) | #3B2222 (`text` 12.5:1, `error` 6.4:1) | Pattern remove row and History clear confirmation |
+| `error-fill` | #B3261E (white 6.5:1) | #B3261E (white 6.5:1) | Destructive confirm fill with white text |
 | `focus-ring` | #16181A | #FFD23F (11.5:1 on surface) | 3px ring, 2px offset |
 | `camera-chrome` | #FFFFFF on rgba(0,0,0,0.55) | same | Text and icons over video |
 | `camera-focus-ring` | 3px #FFFFFF inside 2px #000000 | same | Focus over video |
@@ -182,14 +185,13 @@ All interactive targets at least 48 x 48 CSS px (WCAG 2.2 SC 2.5.8 needs
   Contents top to bottom: format
   tag, value label, status line, action row (Copy | Scan again, equal
   widths, 12px gap).
-- **History row**: full-width button, min 64px tall, padding 12/16, value
-  `type-row-value` clamped to 2 lines, meta line `type-small`
-  `text-muted` ("QR code, Today 14:02"). States: hover `divider` fill;
+- **History row**: full-width button, min 64px tall, padding 12/16, format
+  tag (Text uses `accent-tint`), value `type-row-value` clamped to 2 lines,
+  meta line `type-small` `text-muted` ("Today 14:02"). States: hover `divider` fill;
   focus ring inset; copied state swaps meta for `success` "Copied" for
   `status-hold`.
-- **Confirm bar**: replaces the history action row in place: question
-  text, then Cancel (secondary) and Clear (secondary with `error` label
-  and border).
+- **Confirm bar**: replaces the history action row in place: `error-tint`
+  background, question text, then Cancel (secondary) and Clear (`error-fill`).
 - **Mode switch** (Barcode | Text): two native buttons in a 320px-capped
   segmented control above the camera bar, camera-chrome fill, each at
   least 48px tall. Selected: `accent` fill, `on-accent` label and edge,
@@ -205,11 +207,11 @@ All interactive targets at least 48 x 48 CSS px (WCAG 2.2 SC 2.5.8 needs
   reports progress; `accent` on camera chrome, `accent-edge` on the panel.
 - **Pattern panel**: result-sheet style (`surface`, `radius-sheet`,
   `shadow-sheet`, 85dvh cap, internal scroll). Heading, load status,
-  Recent rows (label button plus Edit and Remove tertiary buttons), Starts
-  with and Exactly digits choices, an Advanced disclosure holding Custom
-  pattern. Forms replace the list in place; fields have persistent labels,
-  help text, and `error` text tied to the field. Remove confirms in the
-  action row.
+  Recent rows with an `accent-tint` active state and Active tag, bordered
+  Edit and Remove buttons, Starts with and Exactly digits option buttons,
+  and an Advanced disclosure holding Custom pattern. Forms replace the list
+  in place; fields have persistent labels, help text, and `error` text tied
+  to the field. Remove confirms inside its row on `error-tint`.
 - **Text result**: format tag "Text", value label, then `type-small`
   `text-muted` "Pattern: {pattern}" above the status line. The outline is
   the matched word box padded 6px. Text-mode guide corners carry a soft

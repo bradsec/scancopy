@@ -9,6 +9,7 @@
   --border-control: #8a8f94;
   --divider: #e2e3df;
   --accent: #ffd23f;
+  --accent-tint: #fff4c4;
   --accent-hover: #f2c52e;
   --accent-active: #e6b91f;
   --on-accent: #16181a;
@@ -17,6 +18,8 @@
   --label-ink: #16181a;
   --success: #1d7a3a;
   --error: #b3261e;
+  --error-tint: #fce9e7;
+  --error-fill: #b3261e;
   --focus-ring: #16181a;
   --chrome-fill: rgba(0, 0, 0, 0.55);
   --frozen-dim: rgba(0, 0, 0, 0.4);
@@ -59,6 +62,8 @@
     --accent-edge: var(--accent);
     --success: #7bd88f;
     --error: #ff8a80;
+    --accent-tint: #3b321c;
+    --error-tint: #3b2222;
     --focus-ring: #ffd23f;
   }
 }
@@ -210,6 +215,11 @@ html:not(.keyboard-input) :focus-visible {
   color: var(--error);
   border-color: var(--error);
 }
+.btn-danger-fill {
+  background: var(--error-fill);
+  border-color: var(--error-fill);
+  color: #fff;
+}
 
 @media (hover: hover) {
   .btn-primary:hover {
@@ -217,6 +227,9 @@ html:not(.keyboard-input) :focus-visible {
   }
   .btn-secondary:hover {
     background: var(--divider);
+  }
+  .btn-danger-fill:hover {
+    background: #9d201a;
   }
   .btn-tertiary:hover {
     text-decoration: underline;
@@ -230,6 +243,10 @@ html:not(.keyboard-input) :focus-visible {
 
 .btn-secondary:active {
   background: var(--divider);
+  transform: scale(0.98);
+}
+.btn-danger-fill:active {
+  background: #8b1c17;
   transform: scale(0.98);
 }
 
@@ -716,7 +733,7 @@ dialog.closing::backdrop {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 2px;
+  gap: var(--space-1);
   width: 100%;
   min-height: 64px;
   padding: var(--space-3) var(--pad-right) var(--space-3) var(--pad-left);
@@ -764,6 +781,13 @@ dialog.closing::backdrop {
   line-height: 1.25rem;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+}
+.row-tag {
+  align-self: flex-start;
+  color: var(--text);
+}
+.text-tag {
+  background: var(--accent-tint);
 }
 
 .row-meta[data-state="copied"] {
@@ -822,6 +846,7 @@ dialog.closing::backdrop {
 
 .panel-actions.confirm {
   flex-direction: column;
+  background: var(--error-tint);
 }
 
 .confirm-text {
@@ -1054,21 +1079,36 @@ dialog.closing::backdrop {
 .recent-list {
   list-style: none;
   padding: 0;
-  border-top: 1px solid var(--divider);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
 }
 .recent-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1) var(--space-2);
-  padding: var(--space-1) 0;
-  border-bottom: 1px solid var(--divider);
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-label);
+  background: var(--bg);
+}
+.recent-row.is-active {
+  background: var(--accent-tint);
+}
+.recent-row.is-confirming {
+  background: var(--error-tint);
+  border-color: var(--error);
 }
 .recent-use {
-  flex: 1 1 12rem;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  flex: 1 1 100%;
   min-width: 0;
   min-height: 48px;
-  padding: var(--space-2) 0;
+  padding: 0;
   border: 0;
   background: none;
   color: var(--text);
@@ -1079,20 +1119,14 @@ dialog.closing::backdrop {
   overflow-wrap: anywhere;
   cursor: pointer;
 }
-.recent-use[aria-current="true"]::after {
-  content: "";
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin-left: var(--space-2);
-  border-radius: 50%;
-  background: var(--accent-edge);
-  vertical-align: middle;
+.active-tag {
+  background: var(--surface);
+  font-size: 0.8125rem;
+  line-height: 1rem;
 }
 .recent-actions {
   display: flex;
-  gap: var(--space-1);
-  margin-left: auto;
+  gap: var(--space-2);
 }
 .recent-actions .btn {
   width: auto;
@@ -1100,9 +1134,37 @@ dialog.closing::backdrop {
   padding: 0 var(--space-3);
   font-size: 0.9375rem;
 }
-.choice {
-  justify-content: flex-start;
+.recent-confirm {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.recent-confirm .btn {
   min-height: 48px;
+}
+.choice {
+  justify-content: space-between;
+  min-height: 48px;
+  background: var(--bg);
+  border-color: var(--divider);
+}
+.choice::after {
+  content: "";
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border-top: 2px solid currentColor;
+  border-right: 2px solid currentColor;
+  transform: rotate(45deg);
+}
+@media (hover: hover) {
+  .choice:hover {
+    background: var(--accent-tint);
+  }
+}
+.choice:active {
+  background: var(--accent-tint);
 }
 .advanced > summary {
   display: flex;
@@ -1174,11 +1236,6 @@ dialog.closing::backdrop {
 }
 .field-error {
   color: var(--error);
-}
-.pattern-confirm {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
 }
 @media (forced-colors: active) {
   .mode-btn,

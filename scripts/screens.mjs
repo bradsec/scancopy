@@ -106,6 +106,9 @@ const seedActivePattern = () => {
   data.last = data.recent[0];
   localStorage.setItem("text-patterns-v1", JSON.stringify(data));
 };
+const seedHalfBarcodeArea = () => {
+  localStorage.setItem("scan-area-v1", JSON.stringify({ barcode: "1/2", text: "1/4" }));
+};
 
 const rejectClipboard = () => {
   navigator.clipboard.writeText = () =>
@@ -223,6 +226,9 @@ try {
       await page.locator("#ctrl-history").click();
       await page.locator("#history[open]").waitFor();
       await shot(page, `06-history-${scheme}.png`);
+      await page.locator("#btn-clear-all").click();
+      if (await page.evaluate(() => document.activeElement?.id) !== "btn-cancel-clear") problems.push(`${scheme}: clear confirmation focus`);
+      await shot(page, `06-history-clear-confirm-${scheme}.png`);
       await closeContext(context);
     }
 
@@ -248,10 +254,8 @@ try {
 
     // The fake barcode remains decodable through the half-height crop.
     {
-      const { context, page } = await newPage(barcodeCamera, scheme, { clipboard: true });
+      const { context, page } = await newPage(barcodeCamera, scheme, { clipboard: true, init: [seedHalfBarcodeArea] });
       await startCamera(page);
-      await page.locator("#ctrl-area").click();
-      await page.locator("#ctrl-area").click();
       await page.locator("#result[open]").waitFor({ timeout: 15000 });
       const value = await page.locator("#result-value").inputValue();
       if (value !== "4006381333931") problems.push(`${scheme}: Scan area decoded ${JSON.stringify(value)}`);
@@ -389,6 +393,8 @@ try {
     await checkLayout(page, "scanning");
     await page.locator("#ctrl-history").click();
     await shot(page, "tablet-ipad-landscape-history-dark.png");
+    await page.locator("#btn-clear-all").click();
+    await shot(page, "tablet-ipad-landscape-history-clear-confirm-dark.png");
     await closeContext(context);
   }
   {
@@ -446,11 +452,22 @@ try {
   const textShots = async (scheme, device, prefix) => {
     const name = (n, state) => (prefix ? `${prefix}text-${state}-${scheme}.png` : `${n}-text-${state}-${scheme}.png`);
     {
-      const { context, page } = await newPage(plainCamera, scheme, { init: [seedPatterns], device });
+      const { context, page } = await newPage(plainCamera, scheme, { init: [seedPatterns, seedActivePattern], device });
       await startCamera(page);
       await page.locator("#mode-text").click();
+      await page.locator("#ctrl-pattern").click();
       await page.locator("#patterns[open]").waitFor();
+      if (await page.locator("#pill").textContent() !== "") problems.push(`${prefix || "iphone-"}${scheme}: pill visible over patterns`);
       await shot(page, name("09", "patterns"));
+      await page.locator("#choose-starts").scrollIntoViewIfNeeded();
+      await shot(page, name("09", "patterns-choices"));
+      await page.getByRole("button", { name: "Remove Starts with QP" }).click();
+      if (await page.evaluate(() => document.activeElement?.textContent?.trim()) !== "Cancel") problems.push(`${prefix || "iphone-"}${scheme}: pattern confirmation focus`);
+      await shot(page, name("09", "patterns-remove-confirm"));
+      await page.keyboard.press("Escape");
+      if (await page.evaluate(() => document.activeElement?.getAttribute("aria-label")) !== "Remove Starts with QP") {
+        problems.push(`${prefix || "iphone-"}${scheme}: Escape did not restore Remove focus`);
+      }
       await page.getByRole("button", { name: "Use Starts with QP" }).click();
       await page.locator("#pill", { hasText: "Point at text" }).waitFor({ timeout: 30000 });
       await shot(page, name("10", "scanning"));
@@ -513,8 +530,11 @@ try {
       await page.locator("#result:not([open])").waitFor({ state: "attached" });
       await page.locator("#ctrl-history").click();
       await page.locator("#history[open]").waitFor();
+      if (await page.locator("#pill").textContent() !== "") problems.push(`${prefix || "iphone-"}${scheme}: pill visible over history`);
       const meta = await page.locator(".row-meta").first().textContent();
-      if (!meta.startsWith("Text · Starts with QP · ")) problems.push(`${prefix || "iphone-"}${scheme}: history meta ${meta}`);
+      if (!meta.startsWith("Starts with QP · ") || await page.locator(".row-tag").first().textContent() !== "Text") {
+        problems.push(`${prefix || "iphone-"}${scheme}: history tag or meta ${meta}`);
+      }
       await shot(page, name("12", "history"));
       await closeContext(context);
     }

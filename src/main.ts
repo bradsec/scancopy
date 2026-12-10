@@ -131,10 +131,6 @@ const el = {
   patternsActions: $("patterns-actions"),
   btnPatternsCancel: $<HTMLButtonElement>("btn-patterns-cancel"),
   btnPatternUse: $<HTMLButtonElement>("btn-pattern-use"),
-  patternsConfirm: $("patterns-confirm"),
-  patternsConfirmText: $("patterns-confirm-text"),
-  btnRemoveCancel: $<HTMLButtonElement>("btn-remove-cancel"),
-  btnRemoveOk: $<HTMLButtonElement>("btn-remove-ok"),
 };
 
 const camera = new Camera(el.video);
@@ -191,7 +187,6 @@ let patternsOpener: HTMLElement = el.ctrlPattern;
 let patternsCloseMessage = "";
 let formKind: FormKind = "starts";
 let editing: Pattern | null = null;
-let removing: Pattern | null = null;
 const ocrCanvas = document.createElement("canvas");
 const ocrContext = ocrCanvas.getContext("2d", { alpha: false, willReadFrequently: true });
 const areaCanvas = document.createElement("canvas");
@@ -401,7 +396,7 @@ function setControlLabel(button: HTMLButtonElement, text: string): void {
 
 function setPill(text: string): void {
   window.clearTimeout(pillTimer);
-  el.pill.textContent = scanPauseTimer ? S.PILL_GET_READY : text;
+  el.pill.textContent = el.history.open || el.patterns.open ? "" : scanPauseTimer ? S.PILL_GET_READY : text;
 }
 
 function barcodePill(): string {
@@ -412,7 +407,7 @@ function flashPill(text: string): void {
   const previous = el.pill.textContent ?? "";
   setPill(text);
   pillTimer = window.setTimeout(() => {
-    el.pill.textContent = previous;
+    setPill(previous);
   }, STATUS_HOLD_MS);
 }
 
@@ -758,6 +753,7 @@ function openHistory(origin: "camera" | "message"): void {
   renderHistory();
   history.pushState({ panel: "history" }, "");
   el.history.showModal();
+  setPill("");
   el.history.querySelector(".panel-scroll")?.scrollTo(0, 0);
   el.historyTitle.focus();
 }
@@ -783,12 +779,12 @@ function renderHistory(): void {
     const meta = document.createElement("span");
     meta.className = "row-meta";
     const time = formatScanTime(entry.time);
-    const metaText =
-      entry.format === "text" && entry.pattern
-        ? S.HISTORY_TEXT_META(entry.pattern, time)
-        : S.HISTORY_ROW_META(formatName(entry.format), time);
+    const metaText = entry.format === "text" && entry.pattern ? S.HISTORY_TEXT_DETAIL(entry.pattern, time) : time;
     meta.textContent = metaText;
-    button.append(valueEl, meta);
+    const tag = document.createElement("span");
+    tag.className = entry.format === "text" ? "format-tag row-tag text-tag" : "format-tag row-tag";
+    tag.textContent = formatName(entry.format);
+    button.append(tag, valueEl, meta);
     button.addEventListener("click", () => void copyRow(button, meta, entry.value, metaText));
     item.append(button);
     return item;
@@ -850,6 +846,7 @@ el.btnClearAll.addEventListener("click", () => {
   el.historyActions.hidden = true;
   el.historyConfirm.hidden = false;
   el.btnCancelClear.focus();
+  announce(S.CONFIRM_CLEAR(scans.count));
 });
 
 el.btnCancelClear.addEventListener("click", () => {
@@ -1164,6 +1161,7 @@ function openPatterns(opener: HTMLElement): void {
   patternsCloseMessage = "";
   history.pushState({ panel: "patterns" }, "");
   el.patterns.showModal();
+  setPill("");
   renderTextChrome();
   showPatternList();
 }
@@ -1179,12 +1177,9 @@ function focusPatternList(): void {
 }
 
 function showPatternList(options: { focus?: boolean } = {}): void {
-  removing = null;
   editing = null;
   el.patternForm.hidden = true;
   el.patternsList.hidden = false;
-  el.patternsConfirm.hidden = true;
-  el.patternsActions.hidden = false;
   el.btnPatternUse.hidden = true;
   renderRecent();
   el.patterns.querySelector(".pattern-scroll")?.scrollTo(0, 0);
@@ -1202,29 +1197,82 @@ function renderRecent(): void {
     const label = patternLabel(pattern);
     const item = document.createElement("li");
     item.className = "recent-row";
+    const active = patternKey(pattern) === activeKey;
+    if (active) item.classList.add("is-active");
     const use = document.createElement("button");
     use.type = "button";
     use.className = "recent-use";
-    use.textContent = label;
+    const name = document.createElement("span");
+    name.textContent = label;
+    use.append(name);
     use.setAttribute("aria-label", S.PATTERN_RECENT_ARIA(label));
-    if (patternKey(pattern) === activeKey) use.setAttribute("aria-current", "true");
+    if (active) {
+      use.setAttribute("aria-current", "true");
+      const tag = document.createElement("span");
+      tag.className = "format-tag active-tag";
+      tag.textContent = S.PATTERN_ACTIVE;
+      tag.setAttribute("aria-hidden", "true");
+      use.append(tag);
+    }
     use.addEventListener("click", () => choosePattern(pattern));
     const actions = document.createElement("div");
     actions.className = "recent-actions";
     const edit = document.createElement("button");
     edit.type = "button";
-    edit.className = "btn btn-tertiary";
+    edit.className = "btn btn-secondary";
     edit.textContent = S.PATTERN_EDIT;
     edit.setAttribute("aria-label", S.PATTERN_EDIT_ARIA(label));
     edit.addEventListener("click", () => showForm(pattern.kind, pattern));
     const remove = document.createElement("button");
     remove.type = "button";
-    remove.className = "btn btn-tertiary btn-destructive";
+    remove.className = "btn btn-secondary btn-danger";
     remove.textContent = S.PATTERN_REMOVE;
     remove.setAttribute("aria-label", S.PATTERN_REMOVE_ARIA(label));
-    remove.addEventListener("click", () => confirmRemove(pattern));
+    const confirm = document.createElement("div");
+    confirm.className = "recent-confirm";
+    confirm.hidden = true;
+    const question = document.createElement("p");
+    question.className = "confirm-text";
+    question.textContent = S.PATTERN_REMOVE_CONFIRM;
+    const confirmActions = document.createElement("div");
+    confirmActions.className = "action-row";
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "btn btn-secondary";
+    cancel.textContent = S.PATTERN_REMOVE_CANCEL;
+    const removeOk = document.createElement("button");
+    removeOk.type = "button";
+    removeOk.className = "btn btn-danger-fill";
+    removeOk.textContent = S.PATTERN_REMOVE_OK;
+    const restore = () => {
+      confirm.hidden = true;
+      use.hidden = false;
+      actions.hidden = false;
+      item.classList.remove("is-confirming");
+      remove.focus();
+    };
+    cancel.addEventListener("click", restore);
+    remove.addEventListener("click", () => {
+      item.classList.add("is-confirming");
+      use.hidden = true;
+      actions.hidden = true;
+      confirm.hidden = false;
+      cancel.focus();
+      announce(S.PATTERN_REMOVE_CONFIRM);
+    });
+    removeOk.addEventListener("click", () => {
+      patternStore.remove(pattern);
+      const wasActive = activePattern !== null && patternKey(activePattern) === patternKey(pattern);
+      if (wasActive) activePattern = null;
+      renderTextChrome();
+      renderRecent();
+      focusPatternList();
+      if (wasActive) announce(S.LIVE_PATTERN_REMOVED(label));
+    });
+    confirmActions.append(cancel, removeOk);
+    confirm.append(question, confirmActions);
     actions.append(edit, remove);
-    item.append(use, actions);
+    item.append(use, actions, confirm);
     return item;
   });
   el.recentList.replaceChildren(...rows);
@@ -1329,29 +1377,6 @@ function choosePattern(pattern: Pattern): void {
   requestClosePatterns();
 }
 
-function confirmRemove(pattern: Pattern): void {
-  removing = pattern;
-  el.patternsConfirmText.textContent = S.PATTERN_REMOVE_CONFIRM(patternLabel(pattern));
-  el.patternsActions.hidden = true;
-  el.patternsConfirm.hidden = false;
-  el.btnRemoveCancel.focus();
-}
-
-el.btnRemoveCancel.addEventListener("click", () => showPatternList());
-
-el.btnRemoveOk.addEventListener("click", () => {
-  if (!removing) return;
-  const pattern = removing;
-  patternStore.remove(pattern);
-  const wasActive = activePattern !== null && patternKey(activePattern) === patternKey(pattern);
-  // Removing the active pattern leaves Text mode without one: scanning
-  // stays paused until another is chosen.
-  if (wasActive) activePattern = null;
-  renderTextChrome();
-  showPatternList();
-  if (wasActive) announce(S.LIVE_PATTERN_REMOVED(patternLabel(pattern)));
-});
-
 el.chooseStarts.addEventListener("click", () => showForm("starts"));
 el.chooseDigits.addEventListener("click", () => showForm("digits"));
 el.chooseCustom.addEventListener("click", () => showForm("custom"));
@@ -1364,6 +1389,11 @@ el.btnPatternsCancel.addEventListener("click", () => {
 
 el.patterns.addEventListener("cancel", (event) => {
   event.preventDefault();
+  const confirm = el.recentList.querySelector<HTMLElement>(".is-confirming");
+  if (confirm) {
+    confirm.querySelector<HTMLButtonElement>(".recent-confirm .btn-secondary")?.click();
+    return;
+  }
   requestClosePatterns();
 });
 
@@ -1441,8 +1471,6 @@ function fillStaticText(): void {
   $("help-regex").textContent = S.PATTERN_REGEX_HELP;
   el.btnPatternsCancel.textContent = S.PATTERN_CANCEL;
   el.btnPatternUse.textContent = S.PATTERN_USE;
-  el.btnRemoveCancel.textContent = S.PATTERN_REMOVE_CANCEL;
-  el.btnRemoveOk.textContent = S.PATTERN_REMOVE_OK;
   renderMode();
 }
 
