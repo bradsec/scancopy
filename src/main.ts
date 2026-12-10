@@ -75,6 +75,7 @@ const el = {
   ctrlHistory: $<HTMLButtonElement>("ctrl-history"),
   ctrlArea: $<HTMLButtonElement>("ctrl-area"),
   ctrlZoom: $<HTMLButtonElement>("ctrl-zoom"),
+  zoomBadge: $("zoom-badge"),
   result: $<HTMLDialogElement>("result"),
   resultHeadingSr: $("result-heading-sr"),
   resultFormat: $("result-format"),
@@ -765,6 +766,8 @@ el.ctrlLight.addEventListener("click", async () => {
 // it scales the video and the frozen frame together: guideCrop and the
 // outlines measure the video's on-screen box, so they follow the scale.
 const DIGITAL_ZOOM_MAX = 4;
+const ZOOM_BADGE_MS = 1200;
+let zoomBadgeTimer = 0;
 const pinchPoints = new Map<number, { x: number; y: number }>();
 let pinchStart: { distance: number; zoom: number } | null = null;
 
@@ -783,6 +786,10 @@ function setZoom(level: number): void {
     el.camera.style.setProperty("--zoom", String(zoomLevel));
   }
   updateZoomControl();
+  el.zoomBadge.textContent = S.CTRL_ZOOM_LABEL((zoomLevel / zoomDefault).toFixed(1));
+  el.zoomBadge.classList.add("visible");
+  window.clearTimeout(zoomBadgeTimer);
+  zoomBadgeTimer = window.setTimeout(() => el.zoomBadge.classList.remove("visible"), ZOOM_BADGE_MS);
 }
 
 // Shown only while the zoom is off its default; tapping it goes back.

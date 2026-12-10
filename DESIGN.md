@@ -176,6 +176,10 @@ All interactive targets at least 48 x 48 CSS px (WCAG 2.2 SC 2.5.8 needs
   Zoom reset appears only while a pinch has moved the zoom off its
   default: label is the relative level ("1.5x"), name "1.5x, reset
   zoom"; tapping it restores the default and hides it.
+- **Zoom badge**: bottom center inside the viewfinder, `chrome-fill`
+  pill, white semibold "1.5x". Shows on every zoom change, including
+  reset, and fades out 1.2 seconds after the last one. Hidden from
+  assistive tech; the zoom reset control carries the level.
 - **Status pill**: over video, top center below the safe area, rgba(0,0,0,
   0.55) fill, white `type-small`, `radius-pill`. Non-interactive. It and
   the Text-mode pattern summary stack in one column, so enlarged text

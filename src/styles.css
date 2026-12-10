@@ -417,6 +417,27 @@ html:not(.keyboard-input) :focus-visible {
   border-bottom-right-radius: 4px;
 }
 
+/* Zoom level while pinching; the reset control carries it for assistive tech. */
+.zoom-badge {
+  position: absolute;
+  left: 50%;
+  bottom: var(--space-3);
+  transform: translateX(-50%);
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--chrome-fill);
+  color: #fff;
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  font-weight: 600;
+  opacity: 0;
+  transition: opacity var(--dur-fast) linear;
+}
+
+.zoom-badge.visible {
+  opacity: 1;
+}
+
 .locked .corner {
   border-color: var(--cam-lock);
 }
