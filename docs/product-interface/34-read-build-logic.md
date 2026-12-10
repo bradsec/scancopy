@@ -570,3 +570,87 @@ exit=0
 - Real-device storage quota behaviour (iOS Safari private mode, a full quota). The failure paths were forced by patching `Storage.prototype` in the browser test.
 - The truncated-save path (`READ_TRUNCATED` status and the "truncated" meta) in a browser. The truncation logic is unit-tested in T4; the UI wording was reviewed in source only.
 - VoiceOver and TalkBack with the reader open over History, and the back gesture closing both.
+
+# iPhone fix round (B1, B2)
+
+## Spec read and assumptions
+
+Building: fixes for two defects found on the user's iPhone (Safari, dark theme): a squeezed Resume button in the reader dock, and steps shown out of order with neighbouring-column text merged into them. Done means equal, fitting dock controls in every speech state, and steps and paragraphs that keep to their own column and printed order.
+
+- Git remains with the lead (T14 is committed as ae7eabe). No branch, commit, stash, reset or push was used.
+- (a) "A permutation of a run" is read as consecutive numbers starting at the group's lowest number, not only 1..n, so a part that starts at step 4 also sorts.
+- (b) A word gap wider than 2.5 word heights splits a line, except when the text after the gap is a value (starts with a digit or `<>~%.,-`) and not a step number. This keeps nutrition rows such as "Energy 464kJ 5%" whole, even though tables are out of scope, because splitting them listed every label before every value.
+
+## Photo investigation
+
+Tesseract.js 7.0.0, PSM 3, the 26 prepared 2000 px PNGs (22 returned text). None of the photos contains the pack from the iPhone screenshot, so that exact case could not be replayed.
+
+- Lines span columns: Tesseract often joins text from two columns into one line with a wide word gap. Examples: IMG_5245 `minutes. [394 px] New`, IMG_5232 `2g [373 px] Niacin (vit B3) [350 px] 25%`, IMG_5233 `Energy [5.8 word heights] 464kJ`. The gaps measured 2.8 to 73 word heights; the gaps between words in prose sit under 1. This matches "1. Remove bag from box. : If you're not 100% happy" in the screenshot.
+- Block order is not reading order: blocks did not run top to bottom in 12 of the 22 photos (for example, IMG_5242 lists the sideways warning at the left after the centre text). Side-by-side block pairs appeared in 9 photos.
+- Old continuation rule: a line joined the previous step or paragraph on vertical closeness and left-edge alignment alone, across Tesseract blocks. A neighbouring-column line that happened to align was appended to a step.
+- After the fix, every one of the 22 photos keeps every word (word count before and after equal). Stray fragments such as "New" and "ak" in IMG_5245 now stand as separate short or unreadable blocks instead of joining instructions. Nutrition rows in IMG_5233 stay paired.
+
+## Causes and fixes
+
+- B1 cause: `.reader-size-controls` was a flex row. `.btn` sets `width: 100%`, and `#read-aloud` had `flex: 1` with a zero basis. In the speaking and paused states, Smaller and Stop took their full width and Read aloud shrank to its minimum (54 px measured with the old CSS at 320 px and 390 px), so "Resume" overflowed.
+- B1 fix (`src/styles.css`): both dock rows are grids with equal `minmax(0, 1fr)` auto columns; hidden buttons take no column, and dock buttons use 8 px side padding. Measured with the new CSS: every control is 89 px at 320 px and 112 px at 390 px. The 3-button Done confirmation wraps on narrow screens.
+- B2 cause: see the investigation above. Tesseract joins columns into single lines; the parser trusted block order and merged lines across blocks; and steps were shown in the order seen.
+- B2 fix (`src/read-structure.ts`):
+  - `splitLine` cuts lines at column gaps.
+  - `readingOrder` is a recursive cut: columns left to right where a clear vertical gap of at least one median line height runs the full height, otherwise rows top to bottom. Sets with no clean cut keep Tesseract's order.
+  - Continuation and paragraph merges require the same OCR block.
+  - A steps group whose numbers form a consecutive run is sorted ascending and loses the check note. Gaps and repeats keep printed order and the note.
+  - No text is dropped; a unit test checks word preservation.
+
+## Spec coverage
+
+| Requirement | Files | Test |
+|---|---|---|
+| Dock controls equal and fitting in idle, speaking and paused states, with Save, at 320, 375 and 390 px, and at the largest size | `src/styles.css` | screens: `dockFits` checks every visible dock button's `scrollWidth <= clientWidth` at 3 widths in idle, speaking, paused and size 5; scratch replay of the old and new CSS (54 px overflow before, 89 px after) |
+| Steps that are a shuffled run show ascending | `src/read-structure.ts` | `tests/read-structure.test.ts`: 3, 1, 2 shows 1, 2, 3 without the note; 2, 1, 4 keeps printed order with the note |
+| No merge across a column gap or across blocks | `src/read-structure.ts` | tests: a spanning line splits, and the right column joins its own paragraph; separate blocks stay separate; a table row stays whole; a step after a gap still splits |
+| Blocks top to bottom, then by column | `src/read-structure.ts` | tests: full-width heading first, then the left column, then the right; the existing interleaved-columns test |
+| Never drop text | `src/read-structure.ts` | test: every word survives splitting and reordering; 22 real photos keep their word counts |
+
+## Self-review
+
+- R1 | MED | src/read-structure.ts splitLine | the first version split nutrition rows into label and value columns (IMG_5232, IMG_5233 replays) | values after a gap stay on the row unless they are a step number; added a test. That test was written after the change, so it was not seen failing first.
+- No other findings.
+
+## Verification evidence
+
+```text
+rtk npm test
+# tests 118
+# pass 118
+# fail 0
+```
+
+```text
+rtk npm run build
+✓ built in 102ms
+```
+
+```text
+PLAYWRIGHT_MODULE=... node scripts/screens.mjs
+Screens: passed, including Read capture, Add more, Done confirmation, saved reads and mixed History, dark hint, cancel, blank failure, and Barcode/Text checks
+exit=0
+```
+
+- Before the fix, 3 of the new structure tests failed: shuffled steps, the spanning line and the cross-block merge.
+- `rtk git diff --check`: exit 0.
+
+## Out of scope and adjacent notes
+
+- Steps split into separate groups by other text (for example "4." in one block and "1." to "3." in another) are not merged or reordered across groups. Each group is ordered on its own.
+- Left-edge noise columns (IMG_5232: "e", "gt", "1s") now read before the main text, because the column cut treats them as a column. They were noise before as well.
+
+## Docs
+
+- This section only. README behaviour descriptions remain accurate. No changelog exists.
+
+### Unverified
+
+- The pack in the iPhone screenshot: it is not among the sample photos, so the B2 fix is verified against similar layouts and unit cases, not that photo.
+- iPhone Safari dock layout: checked in Chromium emulation at 320, 375 and 390 px only. Safari's text metrics and the iOS bold-text setting may differ.
+- Reading order on real curved or rotated packs, where column gaps are not vertical.

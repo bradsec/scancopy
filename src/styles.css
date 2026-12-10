@@ -1118,8 +1118,8 @@ dialog.closing::backdrop {
 .reader-end-actions .btn { flex: 1 1 10rem; min-height: 48px; }
 .reader-confirm { max-width: 40em; margin: 0 auto; }
 .reader-confirm .confirm-text { margin: 0 0 var(--space-2); }
-.reader-confirm .reader-actions { flex-wrap: wrap; }
-.reader-confirm .reader-actions .btn { flex: 1 1 8rem; }
+/* Three choices wrap rather than squeeze on narrow phones. */
+.reader-confirm .reader-actions { grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); }
 .read-result-text p, .read-result-text ol { margin: 0 0 .75em; }
 .read-result-text ol { padding-left: 1.7em; }
 .read-result-text li { padding-left: .2em; }
@@ -1130,14 +1130,17 @@ dialog.closing::backdrop {
 .reader-order-note { font-size: .8em; }
 .reader-safety { color: var(--text-muted); font-size: .875rem; line-height: 1.5; }
 .reader-dock { flex: none; padding: var(--space-2) var(--pad-right) calc(var(--space-2) + var(--safe-bottom)) var(--pad-left); border-top: 1px solid var(--divider); background: var(--surface); }
-.reader-size-controls, .reader-actions { display: flex; max-width: 40em; margin: 0 auto; gap: var(--space-2); }
-.reader-size-controls { justify-content: space-between; margin-bottom: var(--space-2); }
-.reader-size-controls .btn { min-width: 56px; min-height: 56px; }
-.reader-size-controls #read-aloud { flex: 1; }
+/* Equal columns for whichever controls are visible: hidden buttons take no
+   column, so Smaller | Read aloud | Larger and Smaller | Resume | Stop both
+   split the row evenly. */
+.reader-size-controls, .reader-actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); max-width: 40em; margin: 0 auto; gap: var(--space-2); }
+.reader-size-controls { margin-bottom: var(--space-2); }
+.reader-size-controls .btn, .reader-actions .btn { padding-left: var(--space-2); padding-right: var(--space-2); }
+.reader-size-controls .btn { min-height: 56px; }
 #read-speech-status { max-width: 40em; margin: 0 auto var(--space-1); font-size: .875rem; }
 #read-speech-status:empty { display: none; }
 #read-show-current:not([hidden]) { display: block; max-width: 40em; margin: 0 auto var(--space-1); }
-.reader-actions .btn { flex: 1; min-height: 64px; }
+.reader-actions .btn { min-height: 64px; }
 #read-copy-status { max-width: 40em; margin: var(--space-1) auto 0; font-size: .875rem; }
 #read-copy-status:empty { display: none; }
 #read-copy-fallback:not([hidden]) { display: block; width: 100%; max-width: 40em; height: 5em; margin: var(--space-2) auto 0; }

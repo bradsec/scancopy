@@ -321,13 +321,27 @@ try {
       if (!await page.locator("#read-result-title:focus").count()) problems.push(`${scheme}: reader title lacks focus`);
       if (!await page.locator("#read-result-text p, #read-result-text h2, #read-result-text ol").count()) problems.push(`${scheme}: reader lacks semantic text`);
       if (await page.locator("#read-aloud").textContent() !== "Read aloud") problems.push(`${scheme}: Read aloud label missing`);
+      // Every visible dock control fits its label, at phone widths, in each speech state.
+      const dockFits = async (state) => {
+        const original = page.viewportSize();
+        for (const width of [320, 375, 390]) {
+          await page.setViewportSize({ width, height: original.height });
+          const overflow = await page.evaluate(() => [...document.querySelectorAll(".reader-dock button")]
+            .filter((button) => button.offsetParent && button.scrollWidth > button.clientWidth).map((button) => button.id));
+          if (overflow.length) problems.push(`${scheme}: dock labels overflow at ${width}px while ${state}: ${overflow.join(", ")}`);
+        }
+        await page.setViewportSize(original);
+      };
+      await dockFits("idle");
       await page.locator("#read-aloud").click();
       await page.waitForFunction(() => document.querySelector("#read-aloud").textContent === "Pause");
+      await dockFits("speaking");
       if (await page.locator(".reader-sentence-current").count() !== 1 || !await page.locator("#read-larger").isHidden() || await page.locator("#read-stop").isHidden()) problems.push(`${scheme}: speech start controls or highlight`);
       if (await page.evaluate(() => window.speechScroll?.behavior) !== "instant") problems.push(`${scheme}: reduced motion speech scroll`);
       const firstSentence = await page.locator(".reader-sentence-current").textContent();
       await page.locator("#read-aloud").click();
       if (await page.locator("#read-aloud").textContent() !== "Resume") problems.push(`${scheme}: Pause label`);
+      await dockFits("paused");
       await page.locator("#read-aloud").click();
       await page.evaluate(() => window.speechCalls.find((call) => typeof call === "object").onend());
       await page.waitForFunction((first) => document.querySelector(".reader-sentence-current")?.textContent !== first, firstSentence);
@@ -337,6 +351,7 @@ try {
       if (await page.locator("#read-result-text").evaluate((node) => getComputedStyle(node).fontSize) !== "24px") problems.push(`${scheme}: reader default is not 24px`);
       for (let i = 0; i < 5; i++) await page.locator("#read-larger").click({ force: true });
       if (await page.locator("#read-result").getAttribute("data-size") !== "5" || !await page.locator("#read-larger").isDisabled()) problems.push(`${scheme}: reader upper size bound`);
+      await dockFits("at the largest size");
       await page.setViewportSize({ width: 320, height: 700 });
       if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth || document.querySelector("#read-result-scroll").scrollWidth > document.querySelector("#read-result-scroll").clientWidth)) problems.push(`${scheme}: reader scrolls horizontally at 320px`);
       await page.locator("#read-copy").click();
