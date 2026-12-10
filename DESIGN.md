@@ -10,12 +10,12 @@ and the interface-strings table: docs/product-interface/01-uiuxdesigner.md.
 - Surface kind: single-purpose mobile web app, Operate mode. The camera
   view is the main screen.
 - Direction: a camera-first tool that gets out of the way. Dark camera
-  chrome, light or dark sheets, one shelf-label yellow accent, the decoded
+  chrome, slate light or dark sheets, one indigo accent, the decoded
   value printed in monospace on a white label.
 - Idea: on this screen, the human-readable line printed under every
   barcode becomes the result: the decoded value is set in monospace on a
   white quiet-zone label, and the code that was read is outlined in
-  shelf-label yellow on the frozen frame.
+  light indigo on the frozen frame.
 - Dials: VARIANCE 2, DENSITY 3, MOTION 2.
 - The app name is not part of the visual identity. It appears only as
   plain text from the `app-name` token.
@@ -35,26 +35,32 @@ parentheses, against the background named).
 
 | Role | Light | Dark | Use |
 |---|---|---|---|
-| `bg` | #F6F6F3 | #111315 | Page background (start, error, history screens) |
-| `surface` | #FFFFFF | #1C1F22 | Result sheet, history panel |
-| `text` | #16181A (16.4:1 on bg) | #EDEEEA (16.0:1 on bg) | Body and headings |
-| `text-muted` | #5C6166 (5.8:1 on bg) | #9DA2A6 (6.4:1 on surface) | Meta, helper text |
-| `border-control` | #8A8F94 (3.3:1 on white) | #6B7075 (3.3:1 on surface) | Secondary button outlines |
-| `divider` | #E2E3DF | #2A2E32 | Row separators only (decorative, not load-bearing) |
-| `accent` | #FFD23F | #FFD23F | Primary button fill, detected-code outline, viewfinder lock |
-| `accent-tint` | #FFF4C4 (`text` 16.1:1) | #3B321C (`text` 10.9:1) | Active recent row, Text history tag, option hover |
-| `on-accent` | #16181A (12.3:1 on accent) | #16181A | Text and icons on accent |
-| `accent-edge` | #16181A, 1.5px | none | Primary button outline in light mode (accent vs bg is only 1.3:1) |
+| `bg` | #F8FAFC | #0F172A | Page background (start, error, history screens) |
+| `surface` | #FFFFFF | #1E293B | Result sheet, history panel |
+| `text` | #0F172A (17.1:1 on bg) | #F1F5F9 (13.4:1 on surface) | Body and headings |
+| `text-muted` | #475569 (7.2:1 on bg, 6.8:1 on accent-tint) | #94A3B8 (5.7:1 on surface, 5.1:1 on accent-tint) | Meta, helper text |
+| `border-control` | #64748B (4.8:1 on white, 4.3:1 on tints) | #64748B (3.1:1 on surface) | Input and secondary button outlines |
+| `divider` | #E2E8F0 | #334155 | Row separators only (decorative, not load-bearing) |
+| `accent` | #4F46E5 (6.3:1 on surface) | #818CF8 (4.9:1 on surface) | Primary button fill, panel progress bar |
+| `accent-hover` / `accent-active` | #4338CA / #3730A3 (white 7.9:1 / 9.9:1) | #A5B4FC / #C7D2FE (`on-accent` 9.5:1 / 12.7:1) | Primary button states |
+| `accent-tint` | #EEF2FF (`text` 16.0:1) | #2A2B5E (`text` 11.9:1) | Active recent row, Text history tag, option hover |
+| `on-accent` | #FFFFFF (6.3:1 on accent) | #0B1020 (6.4:1 on accent) | Text and icons on accent |
 | `label-paper` | #FFFFFF | #FFFFFF | Value label background, both modes |
-| `label-ink` | #16181A (17.8:1) | #16181A | Value text on the label |
-| `success` | #1D7A3A (5.4:1 on white) | #7BD88F (9.5:1 on surface) | "Copied" status text and icon only |
-| `error` | #B3261E (6.5:1 on white) | #FF8A80 (7.3:1 on surface) | Error text, destructive action only |
-| `error-tint` | #FCE9E7 (`text` 15.2:1, `error` 5.6:1) | #3B2222 (`text` 12.5:1, `error` 6.4:1) | Pattern remove row and History clear confirmation |
-| `error-fill` | #B3261E (white 6.5:1) | #B3261E (white 6.5:1) | Destructive confirm fill with white text |
-| `focus-ring` | #16181A | #FFD23F (11.5:1 on surface) | 3px ring, 2px offset |
+| `label-ink` | #0F172A (17.9:1) | #0F172A | Value text on the label |
+| `success` | #1D7A3A (5.2:1 on bg) | #7BD88F (8.4:1 on surface) | "Copied" status text and icon only |
+| `error` | #BE123C (6.3:1 on white, 5.7:1 on error-tint) | #FB7185 (5.4:1 on surface, 5.8:1 on error-tint) | Error text, destructive action only |
+| `error-tint` | #FFF1F2 (`text` 16.3:1) | #3F1525 (`text` 14.3:1) | Pattern remove row and History clear confirmation |
+| `error-fill` | #E11D48 (white 4.7:1); hover #BE123C (6.3:1), active #9F1239 (8.0:1) | same | Destructive confirm fill with white text |
+| `focus-ring` | #4F46E5 (6.0:1 on bg, 5.6:1 on accent-tint) | #A5B4FC (7.3:1 on surface, 6.6:1 on accent-tint) | 3px ring, 2px offset |
+| `cam-accent` | #818CF8 with `on-cam-accent` #0B1020 (6.4:1); 7.0:1 against black chrome | same | Selected mode segment, pressed Scan area/Light circle, camera progress bar |
+| `cam-lock` | #A5B4FC (10.5:1 on black) with a #0B1020 edge | same | Viewfinder lock corners and the detected-code outline over video |
 | `camera-chrome` | #FFFFFF on rgba(0,0,0,0.55) | same | Text and icons over video |
 | `camera-focus-ring` | 3px #FFFFFF inside 2px #000000 | same | Focus over video |
 | `frozen-dim` | rgba(0,0,0,0.40) | same | Dims the frozen frame behind the result sheet |
+
+Below 3:1 but not required (Understanding SC 1.4.11, text buttons whose
+labels pass): dark `border-control` on `accent-tint` (2.8:1) on the Edit
+and Remove buttons of the active row.
 
 Rules: success and error colors never decorate. Accent never carries
 meaning alone; every accent state also changes text or shape. No pure
@@ -148,10 +154,10 @@ instant color change. Haptic vibration still fires (not visual motion).
 All interactive targets at least 48 x 48 CSS px (WCAG 2.2 SC 2.5.8 needs
 24; 48 follows the larger Android guideline and clears Apple's 44pt).
 
-- **Button, primary**: 56px tall, `radius-control`, `accent` fill,
-  `on-accent` label `type-body` 600, light mode adds `accent-edge`.
-  States: hover (desktop) fill darkens 6% (#F2C52E); focus `focus-ring`;
-  active fill #E6B91F and scale 0.98 (no scale under reduced motion);
+- **Button, primary**: 56px tall, `radius-control`, `accent` fill and
+  edge, `on-accent` label `type-body` 600.
+  States: hover (desktop) `accent-hover`; focus `focus-ring`;
+  active `accent-active` and scale 0.98 (no scale under reduced motion);
   disabled 40% opacity, not focusable only when the action is truly
   unavailable; loading shows label text change (no spinner-only state).
 - **Button, secondary**: 56px, transparent fill, 1.5px `border-control`,
@@ -160,18 +166,20 @@ All interactive targets at least 48 x 48 CSS px (WCAG 2.2 SC 2.5.8 needs
   underline on hover. Destructive tertiary uses `error` color.
 - **Camera control (bottom bar)**: 64 x 64 hit area, 24px line icon in a
   48px circle of rgba(0,0,0,0.55), `type-control-label` below in white.
-  Torch is a toggle with `aria-pressed`; pressed state fills the circle
-  `accent` with `on-accent` icon and the label changes "Light" to
-  "Light on". Hidden (not disabled) when unsupported; visible controls form
+  Torch is a toggle with `aria-pressed` and a fixed label and name,
+  "Light"; the pressed state shows only as the circle filled `cam-accent`
+  with an `on-cam-accent` icon. Hidden (not disabled) when unsupported; visible controls form
   one centered group for any count. Scan area appears in both modes; its
-  label shows the current fraction and its accessible name spells out the
-  height. Changing size pauses detection for 1.5 seconds.
+  label shows the current fraction and its accessible name starts with
+  that label, then spells out the height ("Area 1/4, quarter height"). Changing size pauses detection for 1.5 seconds.
 - **Status pill**: over video, top center below the safe area, rgba(0,0,0,
-  0.55) fill, white `type-small`, `radius-pill`. Non-interactive.
+  0.55) fill, white `type-small`, `radius-pill`. Non-interactive. It and
+  the Text-mode pattern summary stack in one column, so enlarged text
+  pushes the summary down instead of overlapping it.
 - **Viewfinder**: four 28px L-shaped corners, 4px stroke, white. Lock
-  state: corners turn `accent` and contract 6px inward over `dur-fast`.
+  state: corners turn `cam-lock` and contract 6px inward over `dur-fast`.
 - **Detected outline**: polygon from the detector's corner points, 4px
-  `accent` stroke with 2px #16181A outer stroke, drawn on the frozen
+  `cam-lock` stroke with 2px #0B1020 outer stroke, drawn on the frozen
   frame. Skip it if corner points are missing.
 - **Value label**: `label-paper` block, `radius-label`, padding 16/16,
   `label-ink` mono value, `user-select: text`, wraps with
@@ -184,7 +192,7 @@ All interactive targets at least 48 x 48 CSS px (WCAG 2.2 SC 2.5.8 needs
   bottom-anchored, content-height on tall screens, padding 16 + safe area.
   Contents top to bottom: format
   tag, value label, status line, action row (Copy | Scan again, equal
-  widths, 12px gap).
+  widths, 12px gap; the two buttons stack when enlarged text needs it).
 - **History row**: full-width button, min 64px tall, padding 12/16, format
   tag (Text uses `accent-tint`), value `type-row-value` clamped to 2 lines,
   meta line `type-small` `text-muted` ("Today 14:02"). States: hover `divider` fill;
@@ -194,7 +202,7 @@ All interactive targets at least 48 x 48 CSS px (WCAG 2.2 SC 2.5.8 needs
   background, question text, then Cancel (secondary) and Clear (`error-fill`).
 - **Mode switch** (Barcode | Text): two native buttons in a 320px-capped
   segmented control above the camera bar, camera-chrome fill, each at
-  least 48px tall. Selected: `accent` fill, `on-accent` label and edge,
+  least 48px tall. Selected: `cam-accent` fill, `on-cam-accent` label and edge,
   `aria-pressed="true"`.
 - **Pattern control** (Text mode only): full-width 48px camera control
   above the mode switch, camera-chrome fill, white `type-body` 600 label
@@ -204,14 +212,16 @@ All interactive targets at least 48 x 48 CSS px (WCAG 2.2 SC 2.5.8 needs
 - **Pattern summary**: non-interactive camera chrome below the status
   pill, "Looking for {pattern}", hidden while the panel or result is open.
 - **OCR progress bar**: 6px determinate bar, shown only while the loader
-  reports progress; `accent` on camera chrome, `accent-edge` on the panel.
+  reports progress; `cam-accent` on camera chrome, `accent` on the panel.
+  Each bar takes its name from the visible loading text beside it.
 - **Pattern panel**: result-sheet style (`surface`, `radius-sheet`,
   `shadow-sheet`, 85dvh cap, internal scroll). Heading, load status,
   Recent rows with an `accent-tint` active state and Active tag, bordered
   Edit and Remove buttons, Starts with and Exactly digits option buttons,
   and an Advanced disclosure holding Custom pattern. Forms replace the list
   in place; fields have persistent labels, help text, and `error` text tied
-  to the field. Remove confirms inside its row on `error-tint`.
+  to the field. Remove confirms inside its row on `error-tint`, in a group
+  named by its question "Remove {pattern}?"; every removal is announced.
 - **Text result**: format tag "Text", value label, then `type-small`
   `text-muted` "Pattern: {pattern}" above the status line. The outline is
   the matched word box padded 6px. Text-mode guide corners carry a soft

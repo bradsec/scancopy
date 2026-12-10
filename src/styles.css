@@ -2,25 +2,30 @@
 :root {
   color-scheme: light dark;
 
-  --bg: #f6f6f3;
+  --bg: #f8fafc;
   --surface: #ffffff;
-  --text: #16181a;
-  --text-muted: #5c6166;
-  --border-control: #8a8f94;
-  --divider: #e2e3df;
-  --accent: #ffd23f;
-  --accent-tint: #fff4c4;
-  --accent-hover: #f2c52e;
-  --accent-active: #e6b91f;
-  --on-accent: #16181a;
-  --accent-edge: #16181a;
+  --text: #0f172a;
+  --text-muted: #475569;
+  --border-control: #64748b;
+  --divider: #e2e8f0;
+  --accent: #4f46e5;
+  --accent-tint: #eef2ff;
+  --accent-hover: #4338ca;
+  --accent-active: #3730a3;
+  --on-accent: #ffffff;
   --label-paper: #ffffff;
-  --label-ink: #16181a;
+  --label-ink: #0f172a;
   --success: #1d7a3a;
-  --error: #b3261e;
-  --error-tint: #fce9e7;
-  --error-fill: #b3261e;
-  --focus-ring: #16181a;
+  --error: #be123c;
+  --error-tint: #fff1f2;
+  --error-fill: #e11d48;
+  --error-fill-hover: #be123c;
+  --error-fill-active: #9f1239;
+  --focus-ring: #4f46e5;
+  /* Camera chrome sits on dark fills over video in both themes. */
+  --cam-accent: #818cf8;
+  --on-cam-accent: #0b1020;
+  --cam-lock: #a5b4fc;
   --chrome-fill: rgba(0, 0, 0, 0.55);
   --frozen-dim: rgba(0, 0, 0, 0.4);
   --shadow-sheet: 0 -8px 24px rgba(0, 0, 0, 0.25);
@@ -53,18 +58,21 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #111315;
-    --surface: #1c1f22;
-    --text: #edeeea;
-    --text-muted: #9da2a6;
-    --border-control: #6b7075;
-    --divider: #2a2e32;
-    --accent-edge: var(--accent);
+    --bg: #0f172a;
+    --surface: #1e293b;
+    --text: #f1f5f9;
+    --text-muted: #94a3b8;
+    --border-control: #64748b;
+    --divider: #334155;
+    --accent: #818cf8;
+    --accent-tint: #2a2b5e;
+    --accent-hover: #a5b4fc;
+    --accent-active: #c7d2fe;
+    --on-accent: #0b1020;
     --success: #7bd88f;
-    --error: #ff8a80;
-    --accent-tint: #3b321c;
-    --error-tint: #3b2222;
-    --focus-ring: #ffd23f;
+    --error: #fb7185;
+    --error-tint: #3f1525;
+    --focus-ring: #a5b4fc;
   }
 }
 
@@ -194,7 +202,7 @@ html:not(.keyboard-input) :focus-visible {
 
 .btn-primary {
   background: var(--accent);
-  border-color: var(--accent-edge);
+  border-color: var(--accent);
   color: var(--on-accent);
 }
 
@@ -229,7 +237,7 @@ html:not(.keyboard-input) :focus-visible {
     background: var(--divider);
   }
   .btn-danger-fill:hover {
-    background: #9d201a;
+    background: var(--error-fill-hover);
   }
   .btn-tertiary:hover {
     text-decoration: underline;
@@ -246,7 +254,7 @@ html:not(.keyboard-input) :focus-visible {
   transform: scale(0.98);
 }
 .btn-danger-fill:active {
-  background: #8b1c17;
+  background: var(--error-fill-active);
   transform: scale(0.98);
 }
 
@@ -396,7 +404,7 @@ html:not(.keyboard-input) :focus-visible {
 }
 
 .locked .corner {
-  border-color: var(--accent);
+  border-color: var(--cam-lock);
 }
 
 .locked .tl {
@@ -415,13 +423,23 @@ html:not(.keyboard-input) :focus-visible {
   transform: translate(-6px, -6px);
 }
 
-.pill {
+/* The status pill and the Text-mode status stack in one flow, so neither
+   covers the other when text is enlarged. */
+.camera-top {
   position: absolute;
   top: var(--safe-top);
   left: 50%;
   transform: translateX(-50%);
-  max-width: calc(100% - 2 * var(--space-4));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
   width: max-content;
+  max-width: calc(100% - 2 * var(--space-4));
+}
+
+.pill {
+  max-width: 100%;
   padding: var(--space-2) var(--space-4);
   border-radius: var(--radius-pill);
   background: var(--chrome-fill);
@@ -507,8 +525,8 @@ html:not(.keyboard-input) :focus-visible {
 }
 
 .cam-ctrl[aria-pressed="true"] .cam-ctrl-circle {
-  background: var(--accent);
-  color: var(--on-accent);
+  background: var(--cam-accent);
+  color: var(--on-cam-accent);
 }
 
 .cam-ctrl-label {
@@ -677,7 +695,8 @@ dialog.closing::backdrop {
 
 .action-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  /* Two columns at normal text size; stacks when enlarged text needs it. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
   gap: var(--space-3);
 }
 
@@ -828,6 +847,7 @@ dialog.closing::backdrop {
 
 .panel-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-3);
   padding: var(--space-3) var(--pad-right) calc(var(--space-4) + var(--safe-bottom)) var(--pad-left);
   border-top: 1px solid var(--divider);
@@ -841,11 +861,12 @@ dialog.closing::backdrop {
 }
 
 .panel-actions > .btn-primary {
-  flex: 1;
+  flex: 1 1 12rem;
 }
 
 .panel-actions.confirm {
   flex-direction: column;
+  flex-wrap: nowrap;
   background: var(--error-tint);
 }
 
@@ -894,16 +915,11 @@ dialog.closing::backdrop {
 
 /* Text mode: camera chrome */
 .text-status {
-  position: absolute;
-  top: calc(var(--safe-top) + 44px);
-  left: 50%;
-  transform: translateX(-50%);
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--space-2);
-  width: max-content;
-  max-width: calc(100% - 2 * var(--space-4));
+  max-width: 100%;
 }
 .pattern-summary {
   padding: var(--space-1) var(--space-3);
@@ -925,16 +941,16 @@ dialog.closing::backdrop {
   border-radius: var(--radius-pill);
   overflow: hidden;
   background: rgba(255, 255, 255, 0.35);
-  color: var(--accent);
+  color: var(--cam-accent);
 }
 .ocr-progress::-webkit-progress-bar {
   background: rgba(255, 255, 255, 0.35);
 }
 .ocr-progress::-webkit-progress-value {
-  background: var(--accent);
+  background: var(--cam-accent);
 }
 .ocr-progress::-moz-progress-bar {
-  background: var(--accent);
+  background: var(--cam-accent);
 }
 .mode-row {
   display: flex;
@@ -988,9 +1004,9 @@ dialog.closing::backdrop {
   transition: background-color var(--dur-fast) linear;
 }
 .mode-btn[aria-pressed="true"] {
-  background: var(--accent);
-  border-color: var(--on-accent);
-  color: var(--on-accent);
+  background: var(--cam-accent);
+  border-color: var(--on-cam-accent);
+  color: var(--on-cam-accent);
 }
 @media (hover: hover) {
   .pattern-ctrl:hover,
@@ -1043,11 +1059,14 @@ dialog.closing::backdrop {
 .pattern-load .ocr-progress::-webkit-progress-bar {
   background: var(--divider);
 }
+.pattern-load .ocr-progress {
+  color: var(--accent);
+}
 .pattern-load .ocr-progress::-webkit-progress-value {
-  background: var(--accent-edge);
+  background: var(--accent);
 }
 .pattern-load .ocr-progress::-moz-progress-bar {
-  background: var(--accent-edge);
+  background: var(--accent);
 }
 .pattern-scroll {
   flex: 1 1 auto;
@@ -1120,7 +1139,9 @@ dialog.closing::backdrop {
   cursor: pointer;
 }
 .active-tag {
-  background: var(--surface);
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
   font-size: 0.8125rem;
   line-height: 1rem;
 }

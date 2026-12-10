@@ -5,8 +5,8 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#F6F6F3" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#111315" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#F8FAFC" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0F172A" media="(prefers-color-scheme: dark)" />
     <meta name="description" content="%META_DESC%" />
     <meta name="robots" content="index,follow" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -63,7 +63,6 @@
 
     <div id="app" class="app">
       <div id="live" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
-      <span id="row-hint" class="visually-hidden"></span>
 
       <main id="message" class="message">
         <p class="wordmark" data-app-name></p>
@@ -91,10 +90,12 @@
             <span class="corner br"></span>
           </div>
         </div>
-        <p id="pill" class="pill"></p>
-        <div id="text-status" class="text-status" hidden>
-          <p id="pattern-summary" class="pattern-summary" hidden></p>
-          <progress id="ocr-progress" class="ocr-progress" max="100" hidden></progress>
+        <div class="camera-top">
+          <p id="pill" class="pill"></p>
+          <div id="text-status" class="text-status" hidden>
+            <p id="pattern-summary" class="pattern-summary" hidden></p>
+            <progress id="ocr-progress" class="ocr-progress" max="100" aria-labelledby="pill" hidden></progress>
+          </div>
         </div>
         <div class="camera-bottom">
           <div class="mode-row">
@@ -150,6 +151,7 @@
 
       <dialog id="history" class="panel" aria-labelledby="history-title">
         <div id="history-live" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
+        <span id="row-hint" class="visually-hidden"></span>
         <div class="panel-head">
           <h2 id="history-title" class="heading" tabindex="-1"></h2>
           <p id="history-count" class="small muted"></p>
@@ -182,7 +184,7 @@
         <h2 id="patterns-title" class="sheet-heading" tabindex="-1"></h2>
         <div id="patterns-load" class="pattern-load" hidden>
           <p id="patterns-load-text" class="small muted"></p>
-          <progress id="patterns-progress" class="ocr-progress" max="100" hidden></progress>
+          <progress id="patterns-progress" class="ocr-progress" max="100" aria-labelledby="patterns-load-text" hidden></progress>
         </div>
         <div class="pattern-scroll">
           <div id="patterns-list" class="pattern-list">

@@ -242,7 +242,7 @@ try {
       const area = await page.evaluate(() => {
         const guide = document.querySelector("#viewfinder").getBoundingClientRect();
         const control = document.querySelector("#ctrl-area");
-        return control.getAttribute("aria-label") === "Scan area, half height" &&
+        return control.getAttribute("aria-label") === "Area 1/2, half height" &&
           control.textContent.trim() === "Area 1/2" &&
           JSON.parse(localStorage.getItem("scan-area-v1")).barcode === "1/2" &&
           Math.abs(guide.height - guide.width / 2) < 1;
@@ -473,12 +473,12 @@ try {
       await shot(page, name("10", "scanning"));
       if (!prefix) {
         const defaultArea = await page.locator("#ctrl-area").getAttribute("aria-label");
-        if (defaultArea !== "Scan area, quarter height") problems.push(`${scheme}: Text default area ${defaultArea}`);
+        if (defaultArea !== "Area 1/4, quarter height") problems.push(`${scheme}: Text default area ${defaultArea}`);
         await page.locator("#ctrl-area").click();
         await page.locator("#pill", { hasText: "Point at text" }).waitFor({ timeout: 30000 });
         const fullArea = await page.evaluate(() => {
           const guide = document.querySelector("#viewfinder").getBoundingClientRect();
-          return document.querySelector("#ctrl-area").getAttribute("aria-label") === "Scan area, full height" &&
+          return document.querySelector("#ctrl-area").getAttribute("aria-label") === "Area 1/1, full height" &&
             Math.abs(guide.height - guide.width) < 1;
         });
         if (!fullArea) problems.push(`${scheme}: Text full Scan area failed`);
@@ -495,7 +495,7 @@ try {
         bottom: document.querySelector("#ctrl-history").getBoundingClientRect().bottom <= innerHeight,
       }));
       if (chrome.summary !== "Looking for Starts with QP" || chrome.pressed !== "true" || !chrome.areaVisible || !chrome.targets || !chrome.bottom ||
-        chrome.pattern !== "Change text pattern. Current pattern: Starts with QP") {
+        chrome.pattern !== "Pattern: Starts with QP. Change pattern") {
         problems.push(`${prefix || "iphone-"}${scheme} text chrome: ${JSON.stringify(chrome)}`);
       }
       // An empty-matching custom pattern is refused inline.
@@ -541,6 +541,28 @@ try {
   };
   for (const scheme of ["light", "dark"]) await textShots(scheme, iphone, "");
   await textShots("dark", { ...ipad, viewport: landscape }, "tablet-ipad-landscape-");
+
+  // A custom pattern that backtracks past the match budget on the test line
+  // must leave both Pattern and Try again available, without reloading OCR.
+  {
+    const slow = () => {
+      const pattern = { kind: "custom", source: "((\\w|\\d|[0-9])+)+!" };
+      localStorage.setItem("text-patterns-v1", JSON.stringify({ recent: [pattern], last: pattern }));
+    };
+    const { context, page } = await newPage(textCamera, "light", { init: [slow] });
+    await startCamera(page);
+    await page.locator("#mode-text").click();
+    await page.waitForFunction(() => document.querySelector("#pill").textContent.startsWith("Pattern too slow"), null, { timeout: 60000 });
+    const controls = await page.evaluate(() => [
+      document.querySelector("#ctrl-pattern").hidden,
+      document.querySelector("#btn-ocr-retry").hidden,
+    ]);
+    if (controls[0] || controls[1]) problems.push(`slow pattern: Pattern hidden ${controls[0]}, Try again hidden ${controls[1]}`);
+    await page.locator("#btn-ocr-retry").click();
+    const pill = await page.locator("#pill").textContent();
+    if (pill !== "Get ready") problems.push(`slow pattern: Try again shows "${pill}"`);
+    await closeContext(context);
+  }
 } finally {
   await textCamera?.close();
   await plainCamera?.close();

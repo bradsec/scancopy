@@ -1,14 +1,14 @@
 {
   "name": "scancopy",
   "short_name": "scancopy",
-  "description": "Scan barcodes, QR codes, or printed text with your camera. Copy the result. Works offline on your device.",
+  "description": "Scan barcodes, QR codes, or printed text with your camera. Copy the result. Runs on your device.",
   "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#111315",
-  "theme_color": "#111315",
+  "background_color": "#0F172A",
+  "theme_color": "#0F172A",
   "icons": [
     { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },

@@ -4,7 +4,7 @@ import { APP_NAME } from "./app-name.ts";
 
 export const DOC_TITLE = `${APP_NAME}: scan a barcode or text, copy it`;
 export const META_DESC =
-  "Scan barcodes, QR codes, or printed text with your camera. Copy the result. Works offline on your device.";
+  "Scan barcodes, QR codes, or printed text with your camera. Copy the result. Runs on your device.";
 
 const FORMAT_NAMES: Record<string, string> = {
   ean_13: "EAN-13",
@@ -46,17 +46,16 @@ export const S = {
   PILL_HINT_LIGHT: "Hold steady. Try the light if it's dark.",
   PILL_LIGHT_FAIL: "Light not available",
   CTRL_LIGHT: "Light",
-  CTRL_LIGHT_ON: "Light on",
   CTRL_HISTORY: "History",
   CTRL_AREA_LABEL: (size: string) => `Area ${size}`,
-  CTRL_AREA_ARIA: (size: string) => `Scan area, ${size}`,
+  CTRL_AREA_ARIA: (size: string, name: string) => `Area ${size}, ${name}`,
   AREA_NAMES: {
     "1/1": "full height",
     "2/3": "two-thirds height",
     "1/2": "half height",
     "1/4": "quarter height",
   },
-  CTRL_HISTORY_ARIA: (count: number) => `History, ${count} scans`,
+  CTRL_HISTORY_ARIA: (count: number) => `History, ${count} ${count === 1 ? "scan" : "scans"}`,
 
   RESULT_HEADING_SR: "Scanned",
   STATUS_COPIED: "Copied to clipboard",
@@ -79,8 +78,7 @@ export const S = {
   HISTORY_TITLE: "History",
   HISTORY_COUNT: (count: number) =>
     count === 1 ? "1 scan on this device" : `${count} scans on this device`,
-  HISTORY_ROW_META: (format: string, time: string) => `${format}, ${time}`,
-  HISTORY_ROW_HINT: "Tap to copy",
+  HISTORY_ROW_HINT: "Copies the value",
   HISTORY_ROW_COPIED: "Copied",
   HISTORY_ROW_FAILED: "Couldn't copy",
   // Not in the 01 strings table (added in fix round 1, audit A03); needs
@@ -121,7 +119,7 @@ export const S = {
   MODE_TEXT_ARIA: "Text mode",
   PATTERN_CTRL: (pattern: string) => `Pattern: ${pattern}`,
   PATTERN_CTRL_EMPTY: "Choose a pattern",
-  PATTERN_CTRL_ARIA: (pattern: string) => `Change text pattern. Current pattern: ${pattern}`,
+  PATTERN_CTRL_ARIA: (pattern: string) => `Pattern: ${pattern}. Change pattern`,
   PATTERN_SUMMARY: (pattern: string) => `Looking for ${pattern}`,
   TEXT_PILL_READY: "Point at text",
   TEXT_PILL_READING: "Reading text",
@@ -141,6 +139,10 @@ export const S = {
   PATTERN_DIGITS: "Exactly digits",
   PATTERN_ADVANCED: "Advanced",
   PATTERN_CUSTOM: "Custom pattern",
+  PATTERN_LABEL_STARTS: (letters: string) => `Starts with ${letters}`,
+  PATTERN_LABEL_STARTS_LENGTH: (letters: string, length: number) => `Starts with ${letters} (${length} characters)`,
+  PATTERN_LABEL_DIGITS: (count: number) => (count === 1 ? "1 digit" : `${count} digits`),
+  PATTERN_LABEL_CUSTOM: (source: string) => `Custom pattern: ${source}`,
   PATTERN_LETTERS: "Prefix",
   PATTERN_LETTERS_HELP: "Matches the start of a code (case-sensitive).",
   PATTERN_TOTAL_LENGTH: "Total length (optional)",
@@ -155,7 +157,8 @@ export const S = {
   PATTERN_REMOVE: "Remove",
   PATTERN_REMOVE_ARIA: (pattern: string) => `Remove ${pattern}`,
   PATTERN_RECENT_ARIA: (pattern: string) => `Use ${pattern}`,
-  PATTERN_REMOVE_CONFIRM: "Remove this pattern?",
+  PATTERN_RECENT_ACTIVE_ARIA: (pattern: string) => `Use ${pattern}, active`,
+  PATTERN_REMOVE_CONFIRM: (pattern: string) => `Remove ${pattern}?`,
   PATTERN_REMOVE_CANCEL: "Cancel",
   PATTERN_REMOVE_OK: "Remove",
   PATTERN_ERROR_LETTERS: "Enter a prefix using letters or digits.",
@@ -167,7 +170,6 @@ export const S = {
   PATTERN_ERROR_REGEX_BROAD: "This pattern matches empty or almost any text. Make it more specific.",
   RESULT_TEXT_TAG: "Text",
   RESULT_TEXT_PATTERN: (pattern: string) => `Pattern: ${pattern}`,
-  HISTORY_TEXT_META: (pattern: string, time: string) => `Text · ${pattern} · ${time}`,
   HISTORY_TEXT_DETAIL: (pattern: string, time: string) => `${pattern} · ${time}`,
   LIVE_TEXT_LOADING: "Loading text scanner.",
   LIVE_TEXT_PROGRESS: (percent: number) => `Text scanner ${percent}% loaded.`,
@@ -176,6 +178,7 @@ export const S = {
   LIVE_TEXT_FAILED: "Text scanner didn't load. Try again or use Barcode mode.",
   LIVE_PATTERN_ACTIVE: (pattern: string) => `Looking for ${pattern}.`,
   LIVE_PATTERN_REMOVED: (pattern: string) => `${pattern} removed. Choose a pattern to scan text.`,
+  LIVE_PATTERN_REMOVED_OTHER: (pattern: string) => `${pattern} removed.`,
   LIVE_TEXT_MATCH_COPIED: (value: string, pattern: string) =>
     `Text scanned: ${value}. Copied to clipboard. Pattern: ${pattern}.`,
   LIVE_TEXT_MATCH_NOT_COPIED: (value: string, pattern: string) =>

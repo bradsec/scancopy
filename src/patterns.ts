@@ -1,5 +1,7 @@
 // Text-mode match patterns. Pure logic only: no DOM, so node:test can load it.
 
+import { S } from "./strings.ts";
+
 export type Pattern =
   | { kind: "starts"; letters: string; length?: number }
   | { kind: "digits"; count: number }
@@ -111,12 +113,12 @@ export function patternLabel(pattern: Pattern): string {
   switch (pattern.kind) {
     case "starts":
       return pattern.length
-        ? `Starts with ${pattern.letters} (${pattern.length} characters)`
-        : `Starts with ${pattern.letters}`;
+        ? S.PATTERN_LABEL_STARTS_LENGTH(pattern.letters, pattern.length)
+        : S.PATTERN_LABEL_STARTS(pattern.letters);
     case "digits":
-      return pattern.count === 1 ? "1 digit" : `${pattern.count} digits`;
+      return S.PATTERN_LABEL_DIGITS(pattern.count);
     case "custom":
-      return `Custom pattern: ${pattern.source}`;
+      return S.PATTERN_LABEL_CUSTOM(pattern.source);
   }
 }
 

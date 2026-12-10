@@ -181,6 +181,10 @@ let ocrPercent: number | null = null;
 let ocrMilestoneAnnounced = false;
 // One recognition at a time, even across loop restarts.
 let ocrBusy = false;
+// Matching a read failed (a custom pattern ran too slow or its worker
+// failed). The text scanner itself is fine, so Pattern stays available
+// beside Try again.
+let matchFailed = false;
 let candidate: ReturnType<typeof confirmTextRead>["candidate"] = null;
 let textHintShown = false;
 let patternsOpener: HTMLElement = el.ctrlPattern;
@@ -381,11 +385,8 @@ function showCameraView(): void {
 
 function updateCameraControls(): void {
   el.ctrlLight.hidden = !camera.torchSupported;
+  // A toggle keeps one name; aria-pressed and the filled circle carry the state.
   el.ctrlLight.setAttribute("aria-pressed", String(camera.torchOn));
-  // The name starts with the visible label (WCAG 2.5.3).
-  const lightLabel = camera.torchOn ? S.CTRL_LIGHT_ON : S.CTRL_LIGHT;
-  el.ctrlLight.setAttribute("aria-label", lightLabel);
-  setControlLabel(el.ctrlLight, lightLabel);
   updateHistoryEntryPoints();
 }
 
@@ -406,6 +407,7 @@ function barcodePill(): string {
 function flashPill(text: string): void {
   const previous = el.pill.textContent ?? "";
   setPill(text);
+  announce(text);
   pillTimer = window.setTimeout(() => {
     setPill(previous);
   }, STATUS_HOLD_MS);
@@ -504,7 +506,9 @@ function startLoop(): void {
       announce(S.LIVE_TEXT_HINT);
       return;
     }
-    setPill(scanAreas.barcode !== "1/1" ? S.PILL_AREA : camera.torchSupported ? S.PILL_HINT_LIGHT : S.PILL_HINT);
+    const hint = scanAreas.barcode !== "1/1" ? S.PILL_AREA : camera.torchSupported ? S.PILL_HINT_LIGHT : S.PILL_HINT;
+    setPill(hint);
+    announce(hint);
   }, HINT_DELAY_MS);
   scheduleTick(token);
 }
@@ -608,10 +612,11 @@ function strokeOutline(points: readonly { x: number; y: number }[]): void {
   frameContext.beginPath();
   points.forEach((p, i) => (i === 0 ? frameContext.moveTo(p.x, p.y) : frameContext.lineTo(p.x, p.y)));
   frameContext.closePath();
-  frameContext.strokeStyle = "#16181A";
+  // Matches --on-cam-accent and --cam-lock in styles.css.
+  frameContext.strokeStyle = "#0B1020";
   frameContext.lineWidth = 8 / scale;
   frameContext.stroke();
-  frameContext.strokeStyle = "#FFD23F";
+  frameContext.strokeStyle = "#A5B4FC";
   frameContext.lineWidth = 4 / scale;
   frameContext.stroke();
   frameContext.restore();
@@ -701,6 +706,9 @@ window.addEventListener("resize", () => {
 });
 
 async function scanAgain(): Promise<void> {
+  // A second Scan again or Escape during the close animation would run after
+  // the first cleared current, and so drop the rescan cooldown.
+  if (el.result.classList.contains("closing")) return;
   unlockBeep();
   await closeDialog(el.result);
   ignoredValue = current?.value ?? null;
@@ -738,7 +746,7 @@ el.ctrlArea.addEventListener("click", () => {
     // Keep the setting for this page when storage is blocked.
   }
   renderMode();
-  announce(S.CTRL_AREA_ARIA(S.AREA_NAMES[scanAreas[mode]]));
+  announce(S.CTRL_AREA_ARIA(scanAreas[mode], S.AREA_NAMES[scanAreas[mode]]));
   resumeScanning(true);
 });
 
@@ -878,7 +886,8 @@ function requestCloseHistory(): void {
 
 async function finishCloseHistory(): Promise<void> {
   await closeDialog(el.history);
-  if (historyOrigin === "camera") {
+  // The camera can start behind a panel opened from the start screen.
+  if (historyOrigin === "camera" || !el.camera.hidden) {
     el.ctrlHistory.focus();
     resumeScanning(true);
   } else {
@@ -922,7 +931,7 @@ function renderMode(): void {
   const area = scanAreas[mode];
   const [numerator, denominator] = area.split("/").map(Number);
   el.viewfinder.style.setProperty("--vf-ratio", String(numerator / denominator));
-  el.ctrlArea.setAttribute("aria-label", S.CTRL_AREA_ARIA(S.AREA_NAMES[area]));
+  el.ctrlArea.setAttribute("aria-label", S.CTRL_AREA_ARIA(area, S.AREA_NAMES[area]));
   setControlLabel(el.ctrlArea, S.CTRL_AREA_LABEL(area));
   el.modeBarcode.setAttribute("aria-pressed", String(mode === "barcode"));
   el.modeText.setAttribute("aria-pressed", String(mode === "text"));
@@ -949,7 +958,7 @@ function renderTextChrome(): void {
   const text = mode === "text";
   const label = activePattern ? patternLabel(activePattern) : null;
   el.ctrlPattern.hidden = !text || ocrState === "failed";
-  el.btnOcrRetry.hidden = !text || ocrState !== "failed";
+  el.btnOcrRetry.hidden = !text || (ocrState !== "failed" && !matchFailed);
   el.ctrlPatternLabel.textContent = label ? S.PATTERN_CTRL(label) : S.PATTERN_CTRL_EMPTY;
   el.ctrlPattern.setAttribute("aria-label", label ? S.PATTERN_CTRL_ARIA(label) : S.PATTERN_CTRL_EMPTY);
   el.patternSummary.hidden = !label;
@@ -1006,6 +1015,7 @@ function ensureOcr(): void {
 function resumeText(): void {
   showLiveVideo();
   candidate = null;
+  matchFailed = false;
   renderTextChrome();
   if (ocrState === "idle") ensureOcr();
   if (ocrState !== "ready" || !activePattern) {
@@ -1074,14 +1084,22 @@ async function textTick(token: number): Promise<void> {
   ocrBusy = true;
   let lines: OcrLine[] = [];
   let matches: TextMatch[] = [];
+  let reading = true;
   try {
     lines = await reader.read(ocrCanvas);
+    reading = false;
     matches = pattern.kind === "custom" ? await matchCustomPattern(pattern.source, lines) : findMatches(pattern, lines);
   } catch (error) {
     if (token !== loopToken || pattern !== activePattern) return;
-    const tooSlow = error instanceof Error && error.message === "Pattern too slow";
-    if (!tooSlow) await reader.reset();
-    ocrState = "failed";
+    const tooSlow = !reading && error instanceof Error && error.message === "Pattern too slow";
+    // Only a failed read means the OCR worker is broken; a matching failure
+    // leaves it loaded.
+    if (reading) {
+      await reader.reset();
+      ocrState = "failed";
+    } else {
+      matchFailed = true;
+    }
     candidate = null;
     stopLoop();
     renderTextChrome();
@@ -1096,9 +1114,9 @@ async function textTick(token: number): Promise<void> {
     (m) => m.value !== ignoredValue || performance.now() > ignoreUntil,
   );
   const best = pickNearest(eligible, ocrCanvas.width / 2, ocrCanvas.height / 2);
-  const current = token === loopToken && pattern === activePattern;
-  const confirmation = confirmTextRead(candidate, best?.value ?? null, current);
-  if (!current) return;
+  const fresh = token === loopToken && pattern === activePattern;
+  const confirmation = confirmTextRead(candidate, best?.value ?? null, fresh);
+  if (!fresh) return;
   if (!textHintShown) {
     const sawText = lines.some((line) => line.words.some((word) => word.text.trim() !== ""));
     const pill = sawText ? S.TEXT_PILL_READING : S.TEXT_PILL_READY;
@@ -1148,7 +1166,8 @@ el.modeBarcode.addEventListener("click", () => setMode("barcode"));
 el.modeText.addEventListener("click", () => setMode("text"));
 el.ctrlPattern.addEventListener("click", () => openPatterns(el.ctrlPattern));
 el.btnOcrRetry.addEventListener("click", () => {
-  ensureOcr();
+  if (ocrState === "failed") ensureOcr();
+  else resumeScanning(true);
   el.ctrlPattern.focus();
 });
 
@@ -1193,7 +1212,7 @@ function renderRecent(): void {
   el.recentEmpty.hidden = recent.length > 0;
   el.recentList.hidden = recent.length === 0;
   const activeKey = activePattern ? patternKey(activePattern) : null;
-  const rows = recent.map((pattern) => {
+  const rows = recent.map((pattern, index) => {
     const label = patternLabel(pattern);
     const item = document.createElement("li");
     item.className = "recent-row";
@@ -1205,7 +1224,7 @@ function renderRecent(): void {
     const name = document.createElement("span");
     name.textContent = label;
     use.append(name);
-    use.setAttribute("aria-label", S.PATTERN_RECENT_ARIA(label));
+    use.setAttribute("aria-label", active ? S.PATTERN_RECENT_ACTIVE_ARIA(label) : S.PATTERN_RECENT_ARIA(label));
     if (active) {
       use.setAttribute("aria-current", "true");
       const tag = document.createElement("span");
@@ -1233,7 +1252,10 @@ function renderRecent(): void {
     confirm.hidden = true;
     const question = document.createElement("p");
     question.className = "confirm-text";
-    question.textContent = S.PATTERN_REMOVE_CONFIRM;
+    question.id = `remove-question-${index}`;
+    question.textContent = S.PATTERN_REMOVE_CONFIRM(label);
+    confirm.setAttribute("role", "group");
+    confirm.setAttribute("aria-labelledby", question.id);
     const confirmActions = document.createElement("div");
     confirmActions.className = "action-row";
     const cancel = document.createElement("button");
@@ -1258,7 +1280,7 @@ function renderRecent(): void {
       actions.hidden = true;
       confirm.hidden = false;
       cancel.focus();
-      announce(S.PATTERN_REMOVE_CONFIRM);
+      announce(S.PATTERN_REMOVE_CONFIRM(label));
     });
     removeOk.addEventListener("click", () => {
       patternStore.remove(pattern);
@@ -1267,7 +1289,7 @@ function renderRecent(): void {
       renderTextChrome();
       renderRecent();
       focusPatternList();
-      if (wasActive) announce(S.LIVE_PATTERN_REMOVED(label));
+      announce(wasActive ? S.LIVE_PATTERN_REMOVED(label) : S.LIVE_PATTERN_REMOVED_OTHER(label));
     });
     confirmActions.append(cancel, removeOk);
     confirm.append(question, confirmActions);
