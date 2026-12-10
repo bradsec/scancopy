@@ -14,7 +14,8 @@ Android (Chrome) first; desktop with a webcam is secondary.
 ## Job
 
 Point the camera at a barcode and get its decoded text on the clipboard,
-in as few taps as possible. Secondary: copy a recent scan again from a
+in as few taps as possible. On Android, do the same for the text or link on an
+NFC tag. Secondary: copy a recent scan again from a
 short on-device history.
 
 ## Voice
@@ -29,6 +30,8 @@ did ("Copied" only after a confirmed clipboard write).
   third-party runtime requests. Scans and history never leave the device.
 - Formats: EAN-13, EAN-8, UPC-A, UPC-E, Code 128, Code 39, Code 93, ITF,
   Codabar, QR, Data Matrix, PDF417, Aztec.
+- NFC is an extra for browsers with Web NFC (Chrome on Android); elsewhere its
+  control does not show. Read-only: no tag writing, no serial numbers.
 - Decoded URLs are shown and copied as text, never opened automatically.
 - iOS Safari may reject clipboard writes not tied to a user gesture; the
   result screen must work whether auto-copy succeeded or failed.

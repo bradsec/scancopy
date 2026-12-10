@@ -790,7 +790,7 @@ try {
         pattern: document.querySelector("#ctrl-pattern").getAttribute("aria-label"),
         pressed: document.querySelector("#mode-text").getAttribute("aria-pressed"),
         areaVisible: !document.querySelector("#ctrl-area").hidden,
-        targets: [...document.querySelectorAll(".mode-btn, #ctrl-pattern")].every(
+        targets: [...document.querySelectorAll(".mode-btn:not([hidden]), #ctrl-pattern")].every(
           (b) => b.getBoundingClientRect().height >= 48,
         ),
         bottom: document.querySelector("#ctrl-history").getBoundingClientRect().bottom <= innerHeight,

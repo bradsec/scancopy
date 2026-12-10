@@ -1,6 +1,6 @@
 # scancopy
 
-Scan barcodes and printed text with your phone camera, then copy the result. Everything runs on your device: no accounts, no tracking, and scans never leave the browser.
+Scan barcodes and printed text with your phone camera, or NFC tags on Android, then copy the result. Everything runs on your device: no accounts, no tracking, and scans never leave the browser.
 
 Live at https://bradsec.github.io/scancopy/. Built with Vite and vanilla TypeScript, hosted on GitHub Pages. Works on iPhone, Android, and tablets, in the browser or added to the home screen.
 
@@ -10,7 +10,7 @@ Tap Start camera, point at a code, and the app copies the value to the clipboard
 
 ### Camera controls
 
-- **Barcode / Text**: switch between the two scanning modes.
+- **Barcode / Text / NFC**: switch between scanning modes. NFC shows only in browsers that support it.
 - **Light**: turns the torch on or off, when the camera supports it.
 - **History**: the last 50 scans on this device. Tap a row to copy it again, or use Clear all.
 - **Area**: cycles the scan guide height through 1/1, 2/3, 1/2, and 1/4 of its width. Each mode remembers its own size. Use a small area to pick one code out of a tightly packed list.
@@ -53,9 +53,15 @@ Codes are read as whitespace-separated words. Sentence punctuation and stray bra
 
 The last pattern and up to 8 recent patterns are saved on the device.
 
+### NFC mode
+
+Reads NFC tags in Chrome on Android. Other browsers, including every browser on iPhone, do not support Web NFC, so the NFC button does not show there. Tap NFC, allow access when asked, and hold the phone to a tag; the camera turns off while NFC is on.
+
+Copies text and link records. When a tag holds several, choose one from the list. Records over 8 KB are skipped. Bank cards, most transit and access cards, and passports cannot be read. The app never writes to tags, never reads their serial numbers, and never opens links.
+
 ## Privacy and storage
 
-All decoding and text recognition run in the browser. The app makes no third-party requests; every library and model file is served from this site. History, patterns, and settings live in `localStorage` on the device and are lost if you clear site data. A Content Security Policy in `index.html` restricts the page to its own files.
+All decoding, text recognition, and NFC reading run in the browser. The app makes no third-party requests; every library and model file is served from this site. History, patterns, and settings live in `localStorage` on the device and are lost if you clear site data. A Content Security Policy in `index.html` restricts the page to its own files.
 
 ## Development
 
@@ -65,9 +71,10 @@ Requires Node 22.12 or later and npm.
 - `npm run build`: typecheck and build static files into `dist/`.
 - `npm run preview`: preview the build locally.
 - `npm run typecheck`: typecheck without emitting files.
-- `npm test`: unit tests for pattern matching, scan-area decoding, code type and chooser logic, OCR preprocessing, and read confirmation (`node --test`, no extra dependencies).
+- `npm test`: unit tests for pattern matching, scan-area decoding, code type and chooser logic, OCR preprocessing, read confirmation, and NFC tags (`node --test`, no extra dependencies).
 - `scripts/icons.sh`: regenerate icons and the social image from `public/icons/icon.svg` with Inkscape and ImageMagick.
 - `node scripts/screens.mjs`: after `npm run build`, capture iPhone and tablet screenshots in both themes into `docs/product-interface/screens/`, with layout checks (no overlap, nothing scrolled, decoding still works). The fake camera clips come from `scripts/make-test-video.py` and `scripts/make-text-video.py` (the second needs Python Pillow and the DejaVu Sans font). Needs Playwright with Chromium; set `PLAYWRIGHT_MODULE` and `CHROMIUM_PATH` if they are not resolvable as `playwright` and its default browser.
+- `node scripts/nfc-check.mjs [screenshot-dir]`: after `npm run build`, check NFC mode with a simulated tag reader. Takes the same Playwright variables.
 
 The app name is defined once in `src/app-name.ts`; UI strings live in `src/strings.ts`. Design tokens and rules are in `DESIGN.md`; product goals are in `PRODUCT.md`. Design, review, and accessibility notes are in `docs/`.
 
