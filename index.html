@@ -64,10 +64,6 @@
         <path d="M12 10v5" />
         <path d="M12 18v.5" />
       </symbol>
-      <symbol id="i-camera" viewBox="0 0 24 24">
-        <path d="M3 7h4l2-2h6l2 2h4v13H3z" />
-        <circle cx="12" cy="13" r="3" />
-      </symbol>
     </svg>
 
     <div id="app" class="app">
@@ -116,12 +112,9 @@
               <span id="ctrl-pattern-label" class="pattern-ctrl-label" aria-hidden="true"></span>
             </button>
             <button id="btn-ocr-retry" class="pattern-ctrl" type="button" hidden></button>
-            <button id="read-shutter" class="read-shutter" type="button" hidden><svg class="icon" aria-hidden="true"><use href="#i-camera" /></svg><span id="read-shutter-label"></span></button>
-            <button id="read-back" class="pattern-ctrl" type="button" hidden></button>
-            <div id="mode-switch" class="mode-switch">
+            <div class="mode-switch">
               <button id="mode-barcode" class="mode-btn" type="button" aria-pressed="true"></button>
               <button id="mode-text" class="mode-btn" type="button" aria-pressed="false"></button>
-              <button id="mode-read" class="mode-btn" type="button" aria-pressed="false"></button>
             </div>
           </div>
           <div class="camera-bar">
@@ -152,58 +145,6 @@
           </div>
         </div>
       </main>
-
-      <dialog id="read-processing" class="sheet read-sheet" aria-labelledby="read-stage">
-        <h2 id="read-stage" class="sheet-heading" tabindex="-1"></h2>
-        <progress id="read-progress" max="100" value="0" aria-labelledby="read-stage"></progress>
-        <p id="read-note"></p>
-        <button id="read-cancel" class="btn btn-secondary" type="button"></button>
-      </dialog>
-      <dialog id="read-failure" class="sheet read-sheet" aria-labelledby="read-failure-title">
-        <h2 id="read-failure-title" class="sheet-heading" tabindex="-1"></h2>
-        <p id="read-failure-reason"></p>
-        <button id="read-retry" class="btn btn-primary" type="button"></button>
-        <button id="read-retake" class="btn btn-secondary" type="button"></button>
-        <details class="advanced"><summary id="read-tips-title"></summary><p id="read-tips-text"></p></details>
-      </dialog>
-      <dialog id="read-result" class="reader" aria-labelledby="read-result-title" data-size="2">
-        <div id="read-result-live" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
-        <header class="reader-header"><h1 id="read-result-title" tabindex="-1"></h1></header>
-        <main id="read-result-scroll" class="reader-scroll">
-          <div id="read-result-text" class="read-result-text"></div>
-          <p id="read-safety" class="reader-safety"></p>
-          <div id="read-end-actions" class="reader-end-actions">
-            <button id="read-add-more" class="btn btn-secondary" type="button"></button>
-            <button id="read-retake-part" class="btn btn-secondary" type="button"></button>
-          </div>
-        </main>
-        <footer class="reader-dock">
-          <p id="read-speech-status" role="status" aria-live="polite"></p>
-          <button id="read-show-current" class="btn btn-secondary" type="button" hidden></button>
-          <div class="reader-size-controls">
-            <button id="read-smaller" class="btn btn-secondary" type="button"></button>
-            <button id="read-aloud" class="btn btn-primary" type="button" hidden></button>
-            <button id="read-stop" class="btn btn-secondary" type="button" hidden></button>
-            <button id="read-larger" class="btn btn-secondary" type="button"></button>
-          </div>
-          <div id="read-actions" class="reader-actions">
-            <button id="read-copy" class="btn btn-secondary" type="button"></button>
-            <button id="read-save" class="btn btn-secondary" type="button"></button>
-            <button id="read-delete" class="btn btn-secondary btn-destructive" type="button" hidden></button>
-            <button id="read-done" class="btn btn-primary" type="button"></button>
-          </div>
-          <div id="read-confirm" class="reader-confirm" hidden>
-            <p id="read-confirm-text" class="confirm-text"></p>
-            <div class="reader-actions">
-              <button id="read-save-close" class="btn btn-primary" type="button"></button>
-              <button id="read-keep" class="btn btn-secondary" type="button"></button>
-              <button id="read-discard" class="btn btn-danger-fill" type="button"></button>
-            </div>
-          </div>
-          <p id="read-copy-status" role="status" aria-live="polite"></p>
-          <textarea id="read-copy-fallback" readonly hidden></textarea>
-        </footer>
-      </dialog>
 
       <dialog id="result" class="sheet" aria-labelledby="result-heading">
         <div id="result-live" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
@@ -237,7 +178,6 @@
       <dialog id="history" class="panel" aria-labelledby="history-title">
         <div id="history-live" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
         <span id="row-hint" class="visually-hidden"></span>
-        <span id="read-row-hint" class="visually-hidden"></span>
         <div class="panel-head">
           <h2 id="history-title" class="heading" tabindex="-1"></h2>
           <p id="history-count" class="small muted"></p>

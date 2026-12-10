@@ -1,6 +1,5 @@
 import type { Worker as TesseractWorker } from "tesseract.js";
 import type { OcrLine } from "./patterns.ts";
-import type { OcrBlock } from "./read-structure.ts";
 
 // The loader reports progress per stage, in this order, each from 0 to 1.
 // The overall fraction counts finished stages plus the current stage's own
@@ -22,11 +21,6 @@ const OEM_LSTM_ONLY = 1;
 export class TextReader {
   #worker: TesseractWorker | null = null;
   #loading: Promise<void> | null = null;
-  #pending: Promise<void> = Promise.resolve();
-
-  constructor(worker?: TesseractWorker) {
-    this.#worker = worker ?? null;
-  }
 
   get ready(): boolean {
     return this.#worker !== null;
@@ -44,7 +38,6 @@ export class TextReader {
     const worker = this.#worker;
     this.#worker = null;
     this.#loading = null;
-    await this.#pending;
     await worker?.terminate();
   }
 
@@ -108,7 +101,8 @@ export class TextReader {
   }
 
   async read(image: HTMLCanvasElement): Promise<OcrLine[]> {
-    const data = await this.#recognize(image, PSM_SINGLE_BLOCK);
+    if (!this.#worker) throw new Error("Text reader not loaded");
+    const { data } = await this.#worker.recognize(image, {}, { text: false, blocks: true });
     const lines: OcrLine[] = [];
     for (const block of data.blocks ?? []) {
       for (const paragraph of block.paragraphs) {
@@ -126,21 +120,5 @@ export class TextReader {
       }
     }
     return lines;
-  }
-
-  async readPage(image: HTMLCanvasElement): Promise<readonly OcrBlock[]> {
-    const data = await this.#recognize(image, "3");
-    return (data.blocks ?? []) as OcrBlock[];
-  }
-
-  #recognize(image: HTMLCanvasElement, psm: string): Promise<Awaited<ReturnType<TesseractWorker["recognize"]>>["data"]> {
-    const worker = this.#worker;
-    if (!worker) return Promise.reject(new Error("Text reader not loaded"));
-    const run = this.#pending.then(async () => {
-      await worker.setParameters({ tessedit_pageseg_mode: psm as never, preserve_interword_spaces: "0" });
-      return (await worker.recognize(image, {}, { text: false, blocks: true })).data;
-    });
-    this.#pending = run.then(() => undefined, () => undefined);
-    return run;
   }
 }

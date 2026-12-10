@@ -128,10 +128,6 @@ instant color change. Haptic vibration still fires (not visual motion).
   document scrolling. Message content, result sheet, and history panel use a
   centered 480px cap on phones and 420px on wider screens. Camera controls
   use a centered 320px cap on wider screens.
-- Read opens a full-screen reader with a fixed title and action dock. Its
-  reading column scrolls independently, uses semantic headings, paragraphs and
-  printed-number lists, and starts at 24px body text. Smaller and Larger span
-  20px to 44px in five remembered steps. Unclear words get a dashed underline.
 - Breakpoints: `compact` < 600px wide (primary), `wide` >= 600px. Height
   < 560px (landscape phone): sheets cap at 85dvh and scroll; bottom bar
   stays. Portrait is the designed orientation; landscape must not break.
@@ -277,16 +273,6 @@ All interactive targets at least 48 x 48 CSS px (WCAG 2.2 SC 2.5.8 needs
   `text-muted` "Pattern: {pattern}" above the status line. The outline is
   the matched word box padded 6px. Text-mode guide corners carry a soft
   dark drop shadow so they stay visible on white paper.
-- **Reader dock**: `surface`, padding `space-3` plus the bottom safe
-  area. Every dock button is 56px tall, in equal-column rows with
-  `space-2` gaps (three or four across at 320px). Speech and copy status
-  lines are `type-small` with `space-2` between them and the buttons. The
-  Done confirmation stacks Save and close, Keep reading, and Discard full
-  width on phones and puts them in one row when 12rem each fits. Reading
-  column end actions (Add more, Retake) are 56px secondary buttons,
-  `space-3` apart, `space-5` below the safety note, which is `type-small`.
-- **Read failure tips**: the Advanced disclosure component (48px summary,
-  drawn chevron), not the browser default marker.
 - **Message screen** (start, errors, paused): `bg`, wordmark top-left
   (`type-body` 600, plain text), headline `type-title`, body `type-body`
   max 34ch, actions pinned to the bottom (primary above tertiary).

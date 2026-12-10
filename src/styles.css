@@ -380,12 +380,6 @@ html:not(.keyboard-input) :focus-visible {
 .camera[data-mode="text"] .viewfinder {
   --vf-width: min(90vw, 420px);
 }
-.camera[data-mode="read"] .viewfinder {
-  --vf-width: min(92vw, 560px);
-}
-.camera[data-mode="read"] .corner {
-  filter: drop-shadow(0 0 2px #16181a);
-}
 
 .corner {
   position: absolute;
@@ -856,20 +850,6 @@ dialog.closing::backdrop {
 .text-tag {
   background: var(--accent-tint);
 }
-.row-title {
-  font-family: inherit;
-  font-variant-numeric: normal;
-  word-break: normal;
-  overflow-wrap: anywhere;
-}
-.row-preview {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: 0.9375rem;
-  line-height: 1.25rem;
-  color: var(--text-muted);
-}
 
 .row-meta[data-state="copied"] {
   color: var(--success);
@@ -1045,7 +1025,7 @@ dialog.closing::backdrop {
 }
 .mode-switch {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: 1fr 1fr;
   gap: var(--space-1);
   padding: var(--space-1);
   border-radius: var(--radius-control);
@@ -1053,7 +1033,7 @@ dialog.closing::backdrop {
 }
 .mode-btn {
   min-height: 48px;
-  padding: 0 var(--space-2);
+  padding: 0 var(--space-3);
   border: 1.5px solid transparent;
   border-radius: calc(var(--radius-control) - var(--space-1));
   background: transparent;
@@ -1064,88 +1044,6 @@ dialog.closing::backdrop {
   cursor: pointer;
   transition: background-color var(--dur-fast) linear;
 }
-.read-shutter {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  width: 100%;
-  min-height: 64px;
-  border: 2px solid #16181a;
-  border-radius: var(--radius-control);
-  background: #fff;
-  color: #16181a;
-  font-size: 1.0625rem;
-  line-height: 1.5rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-.read-shutter:disabled { opacity: 0.7; }
-.read-shutter:hover { background: rgba(255, 255, 255, 0.9); }
-.read-shutter:active { background: #e2e8f0; }
-.keyboard-input .read-shutter:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
-.read-sheet { max-width: min(100%, 40em); }
-.read-sheet progress { width: 100%; height: 6px; }
-.reader[open] {
-  display: flex;
-  flex-direction: column;
-  position: fixed;
-  inset: 0;
-  width: 100%;
-  max-width: none;
-  height: 100dvh;
-  max-height: none;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: var(--bg);
-  color: var(--text);
-}
-.reader-header {
-  flex: none;
-  padding: var(--safe-top) var(--pad-right) var(--space-3) var(--pad-left);
-  border-bottom: 1px solid var(--divider);
-  background: var(--bg);
-}
-.reader-header h1 { max-width: 40em; margin: 0 auto; font-size: 1.25rem; line-height: 1.625rem; }
-.reader-scroll { flex: 1; min-height: 0; overflow: auto; padding: var(--space-5) var(--pad-right) var(--space-5) var(--pad-left); }
-.read-result-text, .reader-safety { max-width: 40em; margin-left: auto; margin-right: auto; }
-.read-result-text { font-size: 1.5rem; line-height: 1.5; overflow-wrap: anywhere; }
-.reader[data-size="1"] .read-result-text { font-size: 1.25rem; }
-.reader[data-size="3"] .read-result-text { font-size: 1.875rem; }
-.reader[data-size="4"] .read-result-text { font-size: 2.25rem; }
-.reader[data-size="5"] .read-result-text { font-size: 2.75rem; }
-.read-result-text h2, .read-result-text h3 { font-size: 1.2em; line-height: 1.25; font-weight: 650; margin: 0 0 .75em; }
-.read-result-text .reader-part ~ .reader-part { padding-top: .75em; border-top: 1px solid var(--divider); }
-.reader-end-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); max-width: 40em; margin: var(--space-5) auto 0; }
-.reader-end-actions .btn { flex: 1 1 10rem; }
-.reader-confirm { max-width: 40em; margin: 0 auto; }
-.reader-confirm .confirm-text { margin: 0 0 var(--space-2); }
-/* Three choices stack full width on phones rather than wrap 2 + 1. */
-.reader-confirm .reader-actions { grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
-.read-result-text p, .read-result-text ol { margin: 0 0 .75em; }
-.read-result-text ol { padding-left: 1.7em; }
-.read-result-text li { padding-left: .2em; }
-.read-result-text li::marker { font-weight: 700; }
-.reader-unclear { background: var(--accent-tint); border-bottom: 2px dashed var(--border-control); }
-.reader-unreadable { padding: var(--space-3); border: 2px dashed var(--border-control); }
-.reader-sentence-current { background: var(--accent-tint); border-bottom: 2px solid var(--accent-edge); }
-.reader-order-note { font-size: .8em; }
-.reader-safety { color: var(--text-muted); font-size: 0.9375rem; line-height: 1.25rem; }
-.reader-dock { flex: none; padding: var(--space-3) var(--pad-right) calc(var(--space-3) + var(--safe-bottom)) var(--pad-left); border-top: 1px solid var(--divider); background: var(--surface); }
-/* Equal columns for whichever controls are visible: hidden buttons take no
-   column, so Smaller | Read aloud | Larger and Smaller | Resume | Stop both
-   split the row evenly. */
-.reader-size-controls, .reader-actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); max-width: 40em; margin: 0 auto; gap: var(--space-2); }
-.reader-size-controls { margin-bottom: var(--space-2); }
-.reader-size-controls .btn, .reader-actions .btn { padding-left: var(--space-2); padding-right: var(--space-2); }
-.reader-size-controls .btn, .reader-actions .btn { min-height: 56px; }
-#read-speech-status { max-width: 40em; margin: 0 auto var(--space-2); font-size: 0.9375rem; line-height: 1.25rem; }
-#read-speech-status:empty { display: none; }
-#read-show-current:not([hidden]) { display: block; max-width: 40em; margin: 0 auto var(--space-2); }
-#read-copy-status { max-width: 40em; margin: var(--space-2) auto 0; font-size: 0.9375rem; line-height: 1.25rem; }
-#read-copy-status:empty { display: none; }
-#read-copy-fallback:not([hidden]) { display: block; width: 100%; max-width: 40em; height: 5em; margin: var(--space-2) auto 0; }
 .mode-btn[aria-pressed="true"] {
   background: var(--cam-accent);
   border-color: var(--on-cam-accent);
@@ -1376,9 +1274,6 @@ dialog.closing::backdrop {
 }
 .advanced[open] > .choice {
   margin-top: var(--space-3);
-}
-.advanced > p {
-  margin-top: var(--space-1);
 }
 .pattern-sheet .action-row:has(> .btn[hidden]) {
   grid-template-columns: 1fr;

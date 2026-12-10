@@ -41,12 +41,6 @@ const textVideoFile = join(tmpdir(), "scancopy-text-line.y4m");
 if (!existsSync(textVideoFile)) {
   execFileSync("python3", [join(root, "scripts/make-text-video.py"), textVideoFile]);
 }
-const readVideoFile = join(tmpdir(), "scancopy-read-page.y4m");
-const blankVideoFile = join(tmpdir(), "scancopy-read-blank.y4m");
-const darkVideoFile = join(tmpdir(), "scancopy-read-dark.y4m");
-execFileSync("python3", [join(root, "scripts/make-read-video.py"), readVideoFile]);
-execFileSync("python3", [join(root, "scripts/make-read-video.py"), blankVideoFile, "--blank"]);
-execFileSync("python3", [join(root, "scripts/make-read-video.py"), darkVideoFile, "--dark"]);
 
 // Two codes in one frame, stacked so both stay on screen in portrait: an
 // EAN-13 above the centre and a QR code below it (code chooser), and a QR
@@ -153,37 +147,6 @@ const denyCamera = () => {
     Promise.reject(new DOMException("Permission denied", "NotAllowedError"));
 };
 
-const fakeSpeech = () => {
-  window.speechCalls = [];
-  window.SpeechSynthesisUtterance = class {
-    constructor(text) { this.text = text; }
-  };
-  Object.defineProperty(window, "speechSynthesis", { configurable: true, value: {
-    getVoices: () => [{ lang: "en-AU" }],
-    cancel: () => window.speechCalls.push("cancel"),
-    pause: () => window.speechCalls.push("pause"),
-    resume: () => window.speechCalls.push("resume"),
-    speak: (utterance) => {
-      window.speechCalls.push(utterance);
-      queueMicrotask(() => utterance.onstart?.());
-    },
-  } });
-  Element.prototype.scrollIntoView = function (options) { window.speechScroll = options; };
-};
-
-// Records each camera request so a check can tell whether a mode switch
-// restarted the stream and which profile the latest stream used.
-const recordStreams = () => {
-  const getUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
-  window.cameraRequests = [];
-  navigator.mediaDevices.getUserMedia = async (constraints) => {
-    const request = { width: constraints?.video?.width?.ideal, stream: null };
-    window.cameraRequests.push(request);
-    request.stream = await getUserMedia(constraints);
-    return request.stream;
-  };
-};
-
 // Chromium's fake media UI reports camera permission as granted, which makes
 // the app start the camera on load (the return-visit path). Report "prompt"
 // so each run begins at the Start screen like a first visit.
@@ -278,13 +241,7 @@ let barcodeCamera;
 let textCamera;
 let pairCamera;
 let eggCamera;
-let readCamera;
-let blankCamera;
-let darkCamera;
 try {
-  readCamera = await chromium.launch({ executablePath, args: [...baseArgs, `--use-file-for-fake-video-capture=${readVideoFile}`] });
-  blankCamera = await chromium.launch({ executablePath, args: [...baseArgs, `--use-file-for-fake-video-capture=${blankVideoFile}`] });
-  darkCamera = await chromium.launch({ executablePath, args: [...baseArgs, `--use-file-for-fake-video-capture=${darkVideoFile}`] });
   pairCamera = await chromium.launch({
     executablePath,
     args: [...baseArgs, `--use-file-for-fake-video-capture=${pairVideoFile}`],
@@ -304,243 +261,6 @@ try {
   });
 
   for (const scheme of ["light", "dark"]) {
-    {
-      const { context, page } = await newPage(readCamera, scheme, { device: iphone, clipboard: true, init: [fakeSpeech, recordStreams] });
-      await startCamera(page);
-      await page.locator("#mode-read").click();
-      if (await page.locator("#ctrl-area").isVisible() || await page.locator("#ctrl-type").isVisible()) problems.push(`${scheme}: Read shows Area or Type`);
-      if (await page.evaluate(() => localStorage.getItem("scan-mode-v1")) !== "read") problems.push(`${scheme}: Read mode not persisted`);
-      await shot(page, `13-read-camera-${scheme}.png`);
-      await page.waitForTimeout(2000);
-      if (await page.locator("#read-result[open], #read-processing[open]").count()) problems.push(`${scheme}: Read captured without shutter`);
-      await page.locator("#read-shutter").click();
-      await page.locator("#read-result[open]").waitFor({ timeout: 30000 });
-      await shot(page, `14-read-result-${scheme}.png`);
-      const readText = await page.locator("#read-result-text").textContent();
-      if (!readText.includes("Read every word") || !readText.includes("Open the pack")) problems.push(`${scheme}: Read text ${JSON.stringify(readText)}`);
-      if (!await page.locator("#read-result-title:focus").count()) problems.push(`${scheme}: reader title lacks focus`);
-      if (!await page.locator("#read-result-text p, #read-result-text h2, #read-result-text ol").count()) problems.push(`${scheme}: reader lacks semantic text`);
-      if (await page.locator("#read-aloud").textContent() !== "Read aloud") problems.push(`${scheme}: Read aloud label missing`);
-      // Every visible dock control fits its label, at phone widths, in each speech state.
-      const dockFits = async (state) => {
-        const original = page.viewportSize();
-        for (const width of [320, 375, 390]) {
-          await page.setViewportSize({ width, height: original.height });
-          const overflow = await page.evaluate(() => [...document.querySelectorAll(".reader-dock button")]
-            .filter((button) => button.offsetParent && button.scrollWidth > button.clientWidth).map((button) => button.id));
-          if (overflow.length) problems.push(`${scheme}: dock labels overflow at ${width}px while ${state}: ${overflow.join(", ")}`);
-        }
-        await page.setViewportSize(original);
-      };
-      await dockFits("idle");
-      await page.locator("#read-aloud").click();
-      await page.waitForFunction(() => document.querySelector("#read-aloud").textContent === "Pause");
-      await dockFits("speaking");
-      if (await page.locator(".reader-sentence-current").count() !== 1 || !await page.locator("#read-larger").isHidden() || await page.locator("#read-stop").isHidden()) problems.push(`${scheme}: speech start controls or highlight`);
-      if (await page.evaluate(() => window.speechScroll?.behavior) !== "instant") problems.push(`${scheme}: reduced motion speech scroll`);
-      const firstSentence = await page.locator(".reader-sentence-current").textContent();
-      await page.locator("#read-aloud").click();
-      if (await page.locator("#read-aloud").textContent() !== "Resume") problems.push(`${scheme}: Pause label`);
-      await dockFits("paused");
-      await page.locator("#read-aloud").click();
-      await page.evaluate(() => window.speechCalls.find((call) => typeof call === "object").onend());
-      await page.waitForFunction((first) => document.querySelector(".reader-sentence-current")?.textContent !== first, firstSentence);
-      if (await page.locator("#read-aloud").textContent() !== "Pause") problems.push(`${scheme}: Resume label or sentence advance`);
-      await page.locator("#read-stop").click();
-      if (await page.locator("#read-aloud").textContent() !== "Read aloud" || await page.locator(".reader-sentence-current").count()) problems.push(`${scheme}: Stop did not reset`);
-      if (await page.locator("#read-result-text").evaluate((node) => getComputedStyle(node).fontSize) !== "24px") problems.push(`${scheme}: reader default is not 24px`);
-      for (let i = 0; i < 5; i++) await page.locator("#read-larger").click({ force: true });
-      if (await page.locator("#read-result").getAttribute("data-size") !== "5" || !await page.locator("#read-larger").isDisabled()) problems.push(`${scheme}: reader upper size bound`);
-      await dockFits("at the largest size");
-      await page.setViewportSize({ width: 320, height: 700 });
-      if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth || document.querySelector("#read-result-scroll").scrollWidth > document.querySelector("#read-result-scroll").clientWidth)) problems.push(`${scheme}: reader scrolls horizontally at 320px`);
-      await page.locator("#read-copy").click();
-      await page.waitForFunction(() => document.querySelector("#read-copy-status").textContent.length > 0);
-      if (await page.locator("#read-copy-status").textContent() !== "Copied to clipboard") problems.push(`${scheme}: reader Copy failed`);
-      if (!await page.evaluate(async () => (await navigator.clipboard.readText()).includes("Open the pack"))) problems.push(`${scheme}: reader copied wrong text`);
-      await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw new Error("blocked"); }; });
-      await page.locator("#read-copy").click();
-      await page.waitForFunction(() => document.querySelector("#read-copy-status").textContent.includes("Select the text"));
-      if (await page.locator("#read-copy-fallback").isHidden() || !await page.locator("#read-copy-fallback:focus").count()) problems.push(`${scheme}: reader manual copy fallback missing`);
-      for (let i = 0; i < 5; i++) await page.locator("#read-smaller").click({ force: true });
-      if (await page.locator("#read-result").getAttribute("data-size") !== "1" || !await page.locator("#read-smaller").isDisabled()) problems.push(`${scheme}: reader lower size bound`);
-      if (await page.evaluate(() => localStorage.getItem("read-size-v1")) !== "1") problems.push(`${scheme}: reader size not persisted`);
-      if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) problems.push(`${scheme}: reader scrolls horizontally at smallest size`);
-      await page.locator("#read-result-text").evaluate((node) => { node.textContent = "<script>alert(1)</script>"; });
-      if (await page.locator("#read-result-text script").count() || await page.locator("#read-result-text").textContent() !== "<script>alert(1)</script>") problems.push(`${scheme}: OCR script became markup`);
-      // Add more: the camera takes part 2 with Back to text in place of the mode switch.
-      const addPart = async () => {
-        await page.locator("#read-add-more").click();
-        await page.locator("#read-back").waitFor();
-        await page.waitForFunction(() => document.querySelector("#pill").textContent === "Part 2: point at the next part", null, { timeout: 30000 })
-          .catch(() => problems.push(`${scheme}: Add more pill`));
-        if (await page.locator("#mode-switch").isVisible() || await page.locator("#read-shutter-label").textContent() !== "Take photo of part 2") problems.push(`${scheme}: Add more camera chrome`);
-        if (await page.locator("#read-shutter").isDisabled()) problems.push(`${scheme}: shutter disabled in Add more`);
-      };
-      await addPart();
-      if (!await page.locator("#read-shutter:focus").count()) problems.push(`${scheme}: Add more did not focus the shutter`);
-      await shot(page, `16-read-add-more-${scheme}.png`);
-      await page.locator("#read-shutter").click();
-      await page.locator("#read-result[open]").waitFor({ timeout: 30000 });
-      if (JSON.stringify(await page.locator("#read-result-text h2.reader-part").allTextContents()) !== JSON.stringify(["Part 1", "Part 2"])) problems.push(`${scheme}: part labels`);
-      if (await page.evaluate(() => document.activeElement?.textContent) !== "Part 2") problems.push(`${scheme}: new part heading lacks focus`);
-      if (await page.locator("#read-result-text h3").count() < 2) problems.push(`${scheme}: headings under parts are not h3`);
-      if (await page.locator("#read-retake-part").textContent() !== "Retake part 2") problems.push(`${scheme}: Retake part label`);
-      await page.waitForFunction(() => document.querySelector("#read-result-live").textContent === "Part 2 added.", null, { timeout: 2000 })
-        .catch(() => problems.push(`${scheme}: part added not announced`));
-      await shot(page, `17-read-two-parts-${scheme}.png`);
-      // Retake part 2 keeps part 1; Back to text returns to it.
-      await page.locator("#read-retake-part").click();
-      await page.locator("#read-back").waitFor();
-      if (await page.locator("#read-shutter-label").textContent() !== "Take photo of part 2") problems.push(`${scheme}: Retake part did not return to part 2`);
-      await page.locator("#read-back").click();
-      await page.locator("#read-result[open]").waitFor();
-      if (await page.locator("#read-result-text .reader-part").count() || !(await page.locator("#read-result-text").textContent()).includes("Open the pack")) problems.push(`${scheme}: Back to text lost part 1`);
-      if (await page.locator("#read-retake-part").textContent() !== "Retake") problems.push(`${scheme}: single part Retake label`);
-      await addPart();
-      await page.locator("#read-shutter").click();
-      await page.locator("#read-result[open]").waitFor({ timeout: 30000 });
-      // Done with 2 unsaved parts asks first; Escape keeps reading.
-      await page.locator("#read-done").click();
-      if (await page.locator("#read-confirm").isHidden() || !await page.locator("#read-keep:focus").count() || await page.locator("#read-actions").isVisible()) problems.push(`${scheme}: Done confirmation`);
-      await shot(page, `18-read-done-confirm-${scheme}.png`);
-      await page.keyboard.press("Escape");
-      if (!await page.locator("#read-result[open]").count() || await page.locator("#read-confirm").isVisible() || !await page.locator("#read-done:focus").count()) problems.push(`${scheme}: Escape on the confirmation`);
-      await page.locator("#read-done").click();
-      await page.locator("#read-discard").click();
-      // The camera view is still restarting here, so check the chrome state, not visibility.
-      if (await page.locator("#read-result[open]").count() || !await page.locator("#read-back[hidden]").count() || await page.locator("#mode-switch[hidden]").count()) problems.push(`${scheme}: Discard did not return to the camera`);
-      // Barcode while the Read restart from Done is still pending: the start
-      // settles with the Read profile and must restart once at the scan profile.
-      await page.locator("#mode-barcode").click();
-      if (!await page.locator("#ctrl-type").isVisible()) problems.push(`${scheme}: Barcode Type missing after Read`);
-      const scanLive = () => {
-        const last = window.cameraRequests.at(-1);
-        return last?.width === 1280 && last.stream?.active && document.querySelector("#video").srcObject === last.stream;
-      };
-      await page.waitForFunction(scanLive, null, { timeout: 10000 }).catch(() => problems.push(`${scheme}: Barcode after Read did not settle on the scan profile`));
-      const requestsBefore = await page.evaluate(() => window.cameraRequests.length);
-      await page.locator("#mode-text").click();
-      await page.waitForTimeout(1000);
-      if (await page.evaluate(() => window.cameraRequests.length) !== requestsBefore || !await page.evaluate(scanLive)) problems.push(`${scheme}: Barcode to Text restarted the camera`);
-      if (!await page.locator("#ctrl-pattern").isVisible()) problems.push(`${scheme}: Text Pattern missing after Read`);
-      await closeContext(context);
-    }
-    // Saved reads: no autosave, Save and its failure, Done confirmation Save,
-    // merged History, reopen, Delete, and Clear all across both stores.
-    {
-      const { context, page } = await newPage(readCamera, scheme, { device: iphone, init: [seedHistory] });
-      const savedCount = () => page.evaluate(() => JSON.parse(localStorage.getItem("read-history-v1") ?? "[]").length);
-      const failStore = (on) => page.evaluate((fail) => {
-        const proto = Object.getPrototypeOf(localStorage);
-        window.realSet ??= proto.setItem;
-        window.realRemove ??= proto.removeItem;
-        proto.setItem = fail ? function (key, value) { if (key === "read-history-v1") throw new Error("quota"); return window.realSet.call(this, key, value); } : window.realSet;
-        proto.removeItem = fail ? function (key) { if (key === "read-history-v1") throw new Error("blocked"); return window.realRemove.call(this, key); } : window.realRemove;
-      }, on);
-      const capture = async () => {
-        await page.locator("#read-shutter").click();
-        await page.locator("#read-result[open]").waitFor({ timeout: 30000 });
-      };
-      await startCamera(page);
-      await page.locator("#mode-read").click();
-      await capture();
-      if (await savedCount() !== 0) problems.push(`${scheme}: a read was saved without Save`);
-      if (await page.locator("#read-save").textContent() !== "Save" || await page.locator("#read-delete").isVisible()) problems.push(`${scheme}: reader Save control`);
-      await failStore(true);
-      await page.locator("#read-save").click();
-      if (await page.locator("#read-copy-status").textContent() !== "Couldn't save. Storage on this device is full or turned off." || await page.locator("#read-save").isDisabled()) problems.push(`${scheme}: Save failure not reported honestly`);
-      await failStore(false);
-      await page.locator("#read-save").click();
-      if (await page.locator("#read-save").textContent() !== "Saved" || !await page.locator("#read-save").isDisabled() || await page.locator("#read-copy-status").textContent() !== "Saved to History" || await savedCount() !== 1) problems.push(`${scheme}: Save did not save`);
-      await shot(page, `20-read-saved-${scheme}.png`);
-      // A new part makes the read unsaved again; Done offers Save and close.
-      await page.locator("#read-add-more").click();
-      await page.locator("#read-back").waitFor();
-      await capture();
-      if (await page.locator("#read-save").isDisabled()) problems.push(`${scheme}: Save stayed disabled after Add more`);
-      await page.locator("#read-done").click();
-      if (await page.locator("#read-save-close").isHidden() || await page.locator("#read-save-close").textContent() !== "Save and close") problems.push(`${scheme}: Done confirmation lacks Save and close`);
-      await page.locator("#read-save-close").click();
-      if (await page.locator("#read-result[open]").count() || await savedCount() !== 2) problems.push(`${scheme}: Save and close`);
-      await page.locator("#camera:not([hidden])").waitFor();
-      // History merges both stores newest first.
-      await page.locator("#ctrl-history").click();
-      await page.locator("#history[open]").waitFor();
-      const expected = await page.evaluate(() => [
-        ...JSON.parse(localStorage.getItem("read-history-v1")).map((read) => ({ time: read.time, text: read.title, read: 1 })),
-        ...JSON.parse(localStorage.getItem("scan-history-v1")).map((scan) => ({ time: scan.time, text: scan.value, read: 0 })),
-      ].sort((a, b) => b.time - a.time || b.read - a.read).map((row) => row.text));
-      if (JSON.stringify(await page.locator("#history-list .row-value").allTextContents()) !== JSON.stringify(expected)) problems.push(`${scheme}: History is not merged by time`);
-      const scanTotal = await page.evaluate(() => JSON.parse(localStorage.getItem("scan-history-v1")).length);
-      if (await page.locator("#history-count").textContent() !== `${scanTotal} scans, 2 saved reads on this device`) problems.push(`${scheme}: mixed History count`);
-      if (await page.locator("#history-list [data-read-id]").count() !== 2 || await page.locator("#read-row-hint").textContent() !== "Opens the text" || await page.locator("#history-list [data-read-id] .row-tag").first().textContent() !== "Read") problems.push(`${scheme}: Read rows`);
-      await shot(page, `21-history-mixed-${scheme}.png`);
-      // Reopen, then Delete with its confirmation.
-      await page.locator("#history-list [data-read-id]").first().click();
-      await page.locator("#read-result[open]").waitFor();
-      if (!await page.locator("#read-delete").isVisible() || await page.locator("#read-save").isVisible() || await page.locator("#read-add-more").isVisible() || await page.locator("#read-result-title").textContent() !== "DIRECTIONS" || !(await page.locator("#read-result-text").textContent()).includes("Open the pack")) problems.push(`${scheme}: saved read did not reopen`);
-      await page.locator("#read-done").click();
-      if (await page.locator("#read-result[open]").count() || !await page.locator("#history[open]").count() || !await page.evaluate(() => document.activeElement?.dataset.readId)) problems.push(`${scheme}: Done from a saved read did not return to its row`);
-      await page.locator("#history-list [data-read-id]").first().click();
-      await page.locator("#read-delete").click();
-      if (await page.locator("#read-confirm-text").textContent() !== "Delete this read? This can't be undone." || await page.locator("#read-save-close").isVisible() || !await page.locator("#read-keep:focus").count()) problems.push(`${scheme}: Delete confirmation`);
-      await shot(page, `22-read-delete-confirm-${scheme}.png`);
-      await page.locator("#read-keep").click();
-      if (!await page.locator("#read-delete:focus").count() || await savedCount() !== 2) problems.push(`${scheme}: Delete Cancel`);
-      await page.locator("#read-delete").click();
-      await page.locator("#read-discard").click();
-      if (await page.locator("#read-result[open]").count() || await savedCount() !== 1 || await page.locator("#history-list [data-read-id]").count() !== 1) problems.push(`${scheme}: Delete did not remove the read`);
-      await page.waitForFunction(() => document.querySelector("#history-live").textContent === "Read deleted.", null, { timeout: 2000 })
-        .catch(() => problems.push(`${scheme}: Delete not announced`));
-      // Clear all names both counts; a refused removal is reported, not hidden.
-      await page.locator("#btn-clear-all").click();
-      if (await page.locator("#confirm-text").textContent() !== `Clear all ${scanTotal} scans and 1 saved read? This can't be undone.`) problems.push(`${scheme}: mixed Clear all question`);
-      await shot(page, `23-history-clear-mixed-${scheme}.png`);
-      await failStore(true);
-      await page.locator("#btn-confirm-clear").click();
-      if (await page.locator("#confirm-text").textContent() !== "Couldn't clear history. Try again." || await savedCount() !== 1 || await page.locator("#history-list [data-read-id]").count() !== 1) problems.push(`${scheme}: Clear all failure not honest`);
-      await failStore(false);
-      await page.locator("#btn-confirm-clear").click();
-      if (await savedCount() !== 0 || await page.evaluate(() => localStorage.getItem("scan-history-v1")) !== null || await page.locator("#history-empty").isHidden()) problems.push(`${scheme}: Clear all did not clear both stores`);
-      await closeContext(context);
-    }
-    {
-      const { context, page } = await newPage(blankCamera, scheme, { device: iphone });
-      await startCamera(page);
-      await page.locator("#mode-read").click();
-      await page.locator("#read-shutter").click();
-      await page.locator("#read-processing[open]").waitFor();
-      await page.locator("#read-cancel").click();
-      if (await page.locator("#read-result[open], #read-failure[open]").count()) problems.push(`${scheme}: canceled Read opened a sheet`);
-      await page.locator("#read-shutter").click();
-      await page.locator("#read-failure[open]").waitFor({ timeout: 30000 });
-      await shot(page, `15-read-failure-${scheme}.png`);
-      if (!await page.locator("#read-failure-reason").textContent()) problems.push(`${scheme}: Read failure has no reason`);
-      await page.locator("#read-retake").click();
-      if (!await page.locator("#read-shutter").isVisible()) problems.push(`${scheme}: Retake did not return to camera`);
-      await page.locator("#read-shutter").click();
-      await page.locator("#read-failure[open]").waitFor({ timeout: 30000 });
-      await page.keyboard.press("Escape");
-      const live = await page.evaluate(() => !document.querySelector("#read-failure").open &&
-        !document.querySelector("#video").hidden && !document.querySelector("#video").paused &&
-        document.querySelector("#frame").hidden && !document.querySelector("#viewfinder").classList.contains("locked"));
-      if (!live) problems.push(`${scheme}: Escape on the Read failure sheet left the frame frozen`);
-      if (!await page.locator("#read-shutter:focus").count()) problems.push(`${scheme}: Escape on the Read failure sheet did not focus the shutter`);
-      await closeContext(context);
-    }
-    {
-      const { context, page } = await newPage(darkCamera, scheme, { device: iphone });
-      await startCamera(page);
-      await page.locator("#mode-read").click();
-      await page.waitForFunction(() => document.querySelector("#pill").textContent === "Too dark: find more light", null, { timeout: 30000 })
-        .catch(() => problems.push(`${scheme}: dark hint missing`));
-      await page.waitForFunction(() => document.querySelector("#live").textContent === "Too dark: find more light", null, { timeout: 5000 })
-        .catch(() => problems.push(`${scheme}: dark hint not announced`));
-      if (await page.locator("#read-shutter").isDisabled()) problems.push(`${scheme}: hint disabled the shutter`);
-      await shot(page, `19-read-hint-dark-${scheme}.png`);
-      await closeContext(context);
-    }
     // 01 Start screen, with history so the History link shows.
     {
       const { context, page } = await newPage(plainCamera, scheme, { init: [seedHistory] });
@@ -658,36 +378,6 @@ try {
     await shot(page, "tablet-iphone-320-scanning-light.png");
     await page.locator("#ctrl-history").click();
     await shot(page, "tablet-iphone-320-history-light.png");
-    await closeContext(context);
-  }
-  {
-    const { context, page } = await newPage(barcodeCamera, "light", { clipboard: true, device: smallPhone });
-    await startCamera(page);
-    await page.locator("#result-status[data-state='copied']").waitFor({ timeout: 15000 });
-    await shot(page, "tablet-iphone-320-result-copied-light.png");
-    await closeContext(context);
-  }
-  {
-    const { context, page } = await newPage(plainCamera, "light", { init: [seedPatterns, seedActivePattern], device: smallPhone });
-    await startCamera(page);
-    await page.locator("#mode-text").click();
-    await shot(page, "tablet-iphone-320-text-scanning-light.png");
-    await page.locator("#ctrl-pattern").click();
-    await page.locator("#patterns[open]").waitFor();
-    await shot(page, "tablet-iphone-320-text-patterns-light.png");
-    await closeContext(context);
-  }
-  {
-    const { context, page } = await newPage(readCamera, "light", { clipboard: true, device: smallPhone, init: [fakeSpeech] });
-    await startCamera(page);
-    await page.locator("#mode-read").click();
-    await shot(page, "tablet-iphone-320-read-camera-light.png");
-    await page.locator("#read-shutter").click();
-    await page.locator("#read-result[open]").waitFor({ timeout: 30000 });
-    await shot(page, "tablet-iphone-320-read-result-light.png");
-    await page.locator("#read-aloud").click();
-    await page.waitForFunction(() => document.querySelector("#read-aloud").textContent === "Pause");
-    await shot(page, "tablet-iphone-320-read-speaking-light.png");
     await closeContext(context);
   }
 
@@ -1196,9 +886,6 @@ try {
     await closeContext(context);
   }
 } finally {
-  await readCamera?.close();
-  await blankCamera?.close();
-  await darkCamera?.close();
   await textCamera?.close();
   await pairCamera?.close();
   await eggCamera?.close();
@@ -1210,6 +897,4 @@ try {
 if (problems.length) {
   console.error("Problems:\n" + problems.join("\n"));
   process.exitCode = 1;
-} else {
-  console.log("Screens: passed, including Read capture, Add more, Done confirmation, saved reads and mixed History, dark hint, cancel, blank failure, and Barcode/Text checks");
 }

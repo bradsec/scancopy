@@ -6,14 +6,8 @@ import { getDetectorFactory, type Detection, type Detector, type DetectorFactory
 import { codesInArea, coverTransform, placeMarkers, visibleMediaArea, type Box, type Point } from "./code-choice.ts";
 import { CODE_TYPE_KEY, formatsFor, nextCodeType, readCodeType, type CodeType } from "./code-type.ts";
 import { nextScanArea, readScanAreas, SCAN_AREA_KEY, type ScanAreas } from "./scan-area.ts";
-import { ScanHistory, formatScanTime, type HistoryEntry } from "./history.ts";
+import { ScanHistory, formatScanTime } from "./history.ts";
 import { TextReader } from "./ocr.ts";
-import { readGuideCrop, cropReadStill } from "./read-crop.ts";
-import { buildReadDocument, pageLines, structurePage, type MarkedWord, type ReadDocument, type ReadPart } from "./read-structure.ts";
-import { assessFrame, assessRead, type FrameHint } from "./read-quality.ts";
-import { ReadHistory, mergeHistory, readPreview, readText, type SavedRead } from "./read-history.ts";
-import { sentenceChunks, speechUnits } from "./read-sentences.ts";
-import { ReadSpeech, type SpeechEngine, type SpeechState } from "./speech.ts";
 import { PatternStore } from "./pattern-store.ts";
 import { matchCustomPattern } from "./pattern-matcher.ts";
 import { confirmTextRead } from "./text-confirm.ts";
@@ -124,51 +118,6 @@ const el = {
   btnOcrRetry: $<HTMLButtonElement>("btn-ocr-retry"),
   modeBarcode: $<HTMLButtonElement>("mode-barcode"),
   modeText: $<HTMLButtonElement>("mode-text"),
-  modeRead: $<HTMLButtonElement>("mode-read"),
-  modeSwitch: $("mode-switch"),
-  readBack: $<HTMLButtonElement>("read-back"),
-  readShutter: $<HTMLButtonElement>("read-shutter"),
-  readShutterLabel: $("read-shutter-label"),
-  readProcessing: $<HTMLDialogElement>("read-processing"),
-  readStage: $("read-stage"),
-  readProgress: $<HTMLProgressElement>("read-progress"),
-  readNote: $("read-note"),
-  readCancel: $<HTMLButtonElement>("read-cancel"),
-  readFailure: $<HTMLDialogElement>("read-failure"),
-  readFailureTitle: $("read-failure-title"),
-  readFailureReason: $("read-failure-reason"),
-  readRetry: $<HTMLButtonElement>("read-retry"),
-  readRetake: $<HTMLButtonElement>("read-retake"),
-  readTipsTitle: $("read-tips-title"),
-  readTipsText: $("read-tips-text"),
-  readResult: $<HTMLDialogElement>("read-result"),
-  readResultTitle: $("read-result-title"),
-  readResultScroll: $("read-result-scroll"),
-  readResultText: $("read-result-text"),
-  readSafety: $("read-safety"),
-  readSmaller: $<HTMLButtonElement>("read-smaller"),
-  readLarger: $<HTMLButtonElement>("read-larger"),
-  readAloud: $<HTMLButtonElement>("read-aloud"),
-  readStop: $<HTMLButtonElement>("read-stop"),
-  readShowCurrent: $<HTMLButtonElement>("read-show-current"),
-  readSpeechStatus: $("read-speech-status"),
-  readCopy: $<HTMLButtonElement>("read-copy"),
-  readCopyStatus: $("read-copy-status"),
-  readCopyFallback: $<HTMLTextAreaElement>("read-copy-fallback"),
-  readDone: $<HTMLButtonElement>("read-done"),
-  readResultLive: $("read-result-live"),
-  readAddMore: $<HTMLButtonElement>("read-add-more"),
-  readRetakePart: $<HTMLButtonElement>("read-retake-part"),
-  readActions: $("read-actions"),
-  readConfirm: $("read-confirm"),
-  readConfirmText: $("read-confirm-text"),
-  readKeep: $<HTMLButtonElement>("read-keep"),
-  readSave: $<HTMLButtonElement>("read-save"),
-  readDelete: $<HTMLButtonElement>("read-delete"),
-  readSaveClose: $<HTMLButtonElement>("read-save-close"),
-  readEndActions: $("read-end-actions"),
-  readRowHint: $("read-row-hint"),
-  readDiscard: $<HTMLButtonElement>("read-discard"),
   resultPattern: $("result-pattern"),
   patterns: $<HTMLDialogElement>("patterns"),
   patternsLive: $("patterns-live"),
@@ -213,7 +162,6 @@ const el = {
 
 const camera = new Camera(el.video);
 const scans = new ScanHistory();
-const reads = new ReadHistory();
 const frameContext = el.frame.getContext("2d", { alpha: false, willReadFrequently: true });
 
 const ua = navigator.userAgent;
@@ -258,48 +206,10 @@ let chooserCodes: Detection[] = [];
 type CopyState = "copied" | "not-copied" | "failed";
 
 // Text mode state.
-type Mode = "barcode" | "text" | "read";
+type Mode = "barcode" | "text";
 type OcrState = "idle" | "loading" | "ready" | "failed";
 type FormKind = PatternInput["kind"];
 let mode: Mode = "barcode";
-try {
-  const saved = localStorage.getItem("scan-mode-v1");
-  if (saved === "text" || saved === "read") mode = saved;
-} catch { /* Mode still works without storage. */ }
-let readToken = 0;
-let readStill: HTMLCanvasElement | null = null;
-let readDocument: ReadDocument | null = null;
-// The read being built: one entry per photo, with its line texts for the
-// next part's join. Not saved anywhere until T14 adds Save.
-let readParts: ReadPart[] = [];
-let readPartLines: string[][] = [];
-// The camera is taking the next part of readParts (Add more or Retake part n).
-let addingPart = false;
-// readParts as last saved; arrays are replaced on change, so identity means
-// the reader shows exactly what is in History. Save is on demand only (U3).
-let readSavedParts: ReadPart[] | null = null;
-// A saved read opened from History: no photo, Delete in place of Save.
-let readOpened: SavedRead | null = null;
-let readConfirmKind: "close" | "delete" = "close";
-const READ_HINT_INTERVAL_MS = 300;
-const READ_HINT_ANNOUNCE_MS = 4000;
-const READ_HINT_WIDTH = 320;
-let readHintTimer = 0;
-let readHintLast: FrameHint | null = null;
-let readHintAnnounced = "";
-let readHintAnnouncedAt = 0;
-const hintCanvas = document.createElement("canvas");
-const hintContext = hintCanvas.getContext("2d", { alpha: false, willReadFrequently: true });
-let speechTargets: HTMLElement[] = [];
-let speechState: SpeechState = "idle";
-let currentSpeechIndex = 0;
-let userScrolledReader = false;
-let speech: ReadSpeech | null = null;
-let readSize = 2;
-try {
-  const saved = Number(localStorage.getItem("read-size-v1"));
-  if (Number.isInteger(saved) && saved >= 1 && saved <= 5) readSize = saved;
-} catch { /* Reading size still works without storage. */ }
 let scanAreas: ScanAreas = { barcode: "1/1", text: "1/4" };
 try {
   scanAreas = readScanAreas(localStorage);
@@ -337,8 +247,6 @@ function announce(text: string): void {
   // status region.
   const target = el.result.open
     ? el.resultLive
-    : el.readResult.open
-    ? el.readResultLive
     : el.chooser.open
       ? el.chooserLive
       : el.history.open
@@ -347,7 +255,7 @@ function announce(text: string): void {
         ? el.patternsLive
         : el.live;
   // Clearing first makes a repeated message count as a change.
-  for (const region of [el.live, el.resultLive, el.readResultLive, el.chooserLive, el.historyLive, el.patternsLive]) region.textContent = "";
+  for (const region of [el.live, el.resultLive, el.chooserLive, el.historyLive, el.patternsLive]) region.textContent = "";
   window.clearTimeout(liveTimer);
   liveTimer = window.setTimeout(() => {
     target.textContent = text;
@@ -425,8 +333,8 @@ async function closeDialog(dialog: HTMLDialogElement): Promise<void> {
 }
 
 function updateHistoryEntryPoints(): void {
-  el.ctrlHistory.setAttribute("aria-label", S.CTRL_HISTORY_ARIA(scans.count, reads.entries.length));
-  el.messageHistory.hidden = !(scans.available && scans.count + reads.entries.length > 0);
+  el.ctrlHistory.setAttribute("aria-label", S.CTRL_HISTORY_ARIA(scans.count));
+  el.messageHistory.hidden = !(scans.available && scans.count > 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -478,20 +386,17 @@ el.messageHistory.addEventListener("click", () => openHistory("message"));
 // ---------------------------------------------------------------------------
 // Camera lifecycle
 
-const cameraProfile = (): "scan" | "read" => mode === "read" ? "read" : "scan";
-
 async function startCamera(
   { resuming = false, pause = resuming }: { resuming?: boolean; pause?: boolean } = {},
 ): Promise<void> {
   if (starting) return;
   starting = true;
   if (!el.message.hidden) setPrimaryBusy(true);
-  const ready = mode === "read" ? Promise.resolve() : loadDetector();
+  const ready = loadDetector();
 
   let live: boolean;
-  const profile = cameraProfile();
   try {
-    live = await camera.start(profile);
+    live = await camera.start();
   } catch (error) {
     starting = false;
     if (resuming) showMessage("paused");
@@ -515,12 +420,6 @@ async function startCamera(
     // The page went away while the permission prompt or start was pending.
     camera.stop();
     resumeOnReturn = true;
-    return;
-  }
-  if (profile !== cameraProfile()) {
-    // The mode crossed into or out of Read while this start was pending.
-    camera.stop();
-    void startCamera({ resuming, pause });
     return;
   }
 
@@ -548,9 +447,8 @@ function showCameraView(): void {
   sizeVideoCover();
   updateGuideBand();
   updateCameraControls();
-  if (!el.result.open && !el.chooser.open && !el.history.open && !el.patterns.open && !readSheetOpen()) {
+  if (!el.result.open && !el.chooser.open && !el.history.open && !el.patterns.open) {
     if (mode === "text") setPill(textIdlePill());
-    else if (mode === "read") setPill(ocrState === "loading" ? loadText() : readIdlePill());
     else setPill(detector ? barcodePill() : S.PILL_LOADING);
     // A visible control takes focus so keyboard users can see it; the live
     // region gives screen reader users the camera context.
@@ -575,8 +473,6 @@ function setControlLabel(button: HTMLButtonElement, text: string): void {
 
 function setPill(text: string): void {
   window.clearTimeout(pillTimer);
-  // Zero means no flashed status is waiting to be restored.
-  pillTimer = 0;
   el.pill.textContent = el.history.open || el.patterns.open ? "" : scanPauseTimer ? S.PILL_GET_READY : text;
 }
 
@@ -619,13 +515,6 @@ function resumeScanning(pause = false): void {
     return;
   }
   if (scanPauseTimer) return;
-  if (mode === "read") {
-    showLiveVideo();
-    if (ocrState === "idle") ensureOcr();
-    setPill(ocrState === "loading" ? loadText() : readIdlePill());
-    startReadHints();
-    return;
-  }
   if (mode === "text") {
     resumeText();
     return;
@@ -634,17 +523,6 @@ function resumeScanning(pause = false): void {
   if (!detector) return;
   showLiveVideo();
   startLoop();
-}
-
-function readSheetOpen(): boolean {
-  return el.readProcessing.open || el.readFailure.open || el.readResult.open;
-}
-
-// Leaves a Read sheet for the live view. A hide while the sheet was open
-// stopped the camera without a resume request, so start it here.
-function returnToLiveCamera(): void {
-  showLiveVideo();
-  if (!camera.active) void startCamera();
 }
 
 function showLiveVideo(): void {
@@ -662,8 +540,7 @@ function suspendCamera(): boolean {
   // stream is released on arrival instead of running in the background.
   const pending = starting;
   if (!camera.active && !pending) return false;
-  // A Read sheet restarts the camera itself when it returns to the live view.
-  resumeOnReturn = pending || (!el.camera.hidden && !el.result.open && !el.chooser.open && !el.history.open && !readSheetOpen());
+  resumeOnReturn = pending || (!el.camera.hidden && !el.result.open && !el.chooser.open && !el.history.open);
   stopLoop();
   camera.stop();
   return true;
@@ -671,8 +548,6 @@ function suspendCamera(): boolean {
 
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
-    if (speechState === "speaking" || speechState === "paused") announce(S.READ_STOPPED);
-    speech?.visibilityChange(true);
     if (!suspendCamera()) return;
     updateCameraControls();
     announce(S.LIVE_PAUSED);
@@ -724,7 +599,6 @@ function startLoop(): void {
 
 function stopLoop(): void {
   loopToken++;
-  stopReadHints();
   window.clearTimeout(hintTimer);
   window.clearTimeout(scanPauseTimer);
   scanPauseTimer = 0;
@@ -1229,7 +1103,6 @@ el.ctrlType.addEventListener("click", () => {
   resumeScanning(true);
 });
 el.ctrlArea.addEventListener("click", () => {
-  if (mode === "read") return;
   scanAreas[mode] = nextScanArea(scanAreas[mode]);
   try {
     localStorage.setItem(SCAN_AREA_KEY, JSON.stringify(scanAreas));
@@ -1258,64 +1131,37 @@ function openHistory(origin: "camera" | "message"): void {
 }
 
 function renderHistory(): void {
-  const count = scans.count + reads.entries.length;
-  el.historyCount.textContent = S.HISTORY_COUNT_MIXED(scans.count, reads.entries.length);
+  const count = scans.count;
+  el.historyCount.textContent = S.HISTORY_COUNT(count);
   el.historyCount.hidden = !scans.available || count === 0;
   el.historyOff.hidden = scans.available;
   el.historyEmpty.hidden = !scans.available || count > 0;
   el.historyList.hidden = !scans.available || count === 0;
   el.btnClearAll.hidden = !scans.available || count === 0;
 
-  const rows = mergeHistory(scans.entries, reads.entries).map((row) => row.kind === "read" ? readRow(row.entry) : scanRow(row.entry));
+  const rows = scans.entries.map((entry) => {
+    const item = document.createElement("li");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "row";
+    button.setAttribute("aria-describedby", "row-hint");
+    const valueEl = document.createElement("span");
+    valueEl.className = "row-value";
+    valueEl.textContent = entry.value;
+    const meta = document.createElement("span");
+    meta.className = "row-meta";
+    const time = formatScanTime(entry.time);
+    const metaText = entry.format === "text" && entry.pattern ? S.HISTORY_TEXT_DETAIL(entry.pattern, time) : time;
+    meta.textContent = metaText;
+    const tag = document.createElement("span");
+    tag.className = entry.format === "text" ? "format-tag row-tag text-tag" : "format-tag row-tag";
+    tag.textContent = formatName(entry.format);
+    button.append(tag, valueEl, meta);
+    button.addEventListener("click", () => void copyRow(button, meta, entry.value, metaText));
+    item.append(button);
+    return item;
+  });
   el.historyList.replaceChildren(...rows);
-}
-
-function readRow(entry: SavedRead): HTMLLIElement {
-  const item = document.createElement("li");
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "row";
-  button.dataset.readId = entry.id;
-  button.setAttribute("aria-describedby", "read-row-hint");
-  const tag = document.createElement("span");
-  tag.className = "format-tag row-tag text-tag";
-  tag.textContent = S.HISTORY_READ_TAG;
-  const title = document.createElement("span");
-  title.className = "row-value row-title";
-  title.textContent = entry.title;
-  const preview = document.createElement("span");
-  preview.className = "row-preview";
-  preview.textContent = readPreview(entry);
-  const meta = document.createElement("span");
-  meta.className = "row-meta";
-  meta.textContent = S.HISTORY_READ_META(formatScanTime(entry.time), entry.document.parts.length, entry.document.unclearWords, entry.truncated);
-  button.append(tag, title, ...(preview.textContent ? [preview] : []), meta);
-  button.addEventListener("click", () => openSavedRead(entry));
-  item.append(button);
-  return item;
-}
-
-function scanRow(entry: HistoryEntry): HTMLLIElement {
-  const item = document.createElement("li");
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "row";
-  button.setAttribute("aria-describedby", "row-hint");
-  const valueEl = document.createElement("span");
-  valueEl.className = "row-value";
-  valueEl.textContent = entry.value;
-  const meta = document.createElement("span");
-  meta.className = "row-meta";
-  const time = formatScanTime(entry.time);
-  const metaText = entry.format === "text" && entry.pattern ? S.HISTORY_TEXT_DETAIL(entry.pattern, time) : time;
-  meta.textContent = metaText;
-  const tag = document.createElement("span");
-  tag.className = entry.format === "text" ? "format-tag row-tag text-tag" : "format-tag row-tag";
-  tag.textContent = formatName(entry.format);
-  button.append(tag, valueEl, meta);
-  button.addEventListener("click", () => void copyRow(button, meta, entry.value, metaText));
-  item.append(button);
-  return item;
 }
 
 function statusIcon(href: string): SVGSVGElement {
@@ -1368,12 +1214,11 @@ function showHistoryActions(): void {
 }
 
 el.btnClearAll.addEventListener("click", () => {
-  const question = S.CONFIRM_CLEAR_MIXED(scans.count, reads.entries.length);
-  el.confirmText.textContent = question;
+  el.confirmText.textContent = S.CONFIRM_CLEAR(scans.count);
   el.historyActions.hidden = true;
   el.historyConfirm.hidden = false;
   el.btnCancelClear.focus();
-  announce(question);
+  announce(S.CONFIRM_CLEAR(scans.count));
 });
 
 el.btnCancelClear.addEventListener("click", () => {
@@ -1382,13 +1227,7 @@ el.btnCancelClear.addEventListener("click", () => {
 });
 
 el.btnConfirmClear.addEventListener("click", () => {
-  // Both stores are tried; if either refuses, the list shows what remains and
-  // the bar says the clear failed (U7).
-  const scansCleared = scans.clear();
-  const readsCleared = !reads.available || reads.clear();
-  if (!scansCleared || !readsCleared) {
-    renderHistory();
-    updateHistoryEntryPoints();
+  if (!scans.clear()) {
     // Storage refused the removal: say so in the confirm bar, keep the list,
     // and leave Clear in place to retry.
     el.confirmText.textContent = S.CLEAR_FAILED;
@@ -1427,11 +1266,7 @@ el.history.addEventListener("cancel", (event) => {
   requestCloseHistory();
 });
 window.addEventListener("popstate", () => {
-  if (el.history.open) {
-    // A back gesture over a saved read leaves History too; close both.
-    if (readOpened) closeSavedRead();
-    void finishCloseHistory();
-  }
+  if (el.history.open) void finishCloseHistory();
   else if (el.patterns.open) void finishClosePatterns();
 });
 
@@ -1440,25 +1275,10 @@ window.addEventListener("popstate", () => {
 
 function setMode(next: Mode): void {
   if (mode === next) return;
-  const previous = mode;
-  readToken++;
-  readStill = null;
-  ocrBusy = false;
-  readParts = [];
-  readPartLines = [];
-  addingPart = false;
   mode = next;
-  try { localStorage.setItem("scan-mode-v1", next); } catch { /* Mode remains usable. */ }
   stopLoop();
   candidate = null;
   renderMode();
-  // Only Read uses a different stream profile; a restart between Barcode and
-  // Text would flash the view and reset pinch zoom. A pending start checks
-  // the profile when it settles.
-  if (camera.active && (next === "read") !== (previous === "read")) {
-    camera.stop();
-    void startCamera();
-  }
   if (next === "text") {
     if (ocrState === "idle") ensureOcr();
     if (!activePattern) {
@@ -1467,29 +1287,23 @@ function setMode(next: Mode): void {
     }
     if (ocrState === "ready") announce(S.LIVE_PATTERN_ACTIVE(patternTarget(activePattern)));
   }
-  if (next === "read" && ocrState === "idle") ensureOcr();
   resumeScanning(true);
 }
 
 function renderMode(): void {
   el.camera.dataset.mode = mode;
-  const area = mode === "read" ? "1/1" : scanAreas[mode];
+  const area = scanAreas[mode];
   const [numerator, denominator] = area.split("/").map(Number);
   el.viewfinder.style.setProperty("--vf-ratio", String(numerator / denominator));
   el.ctrlArea.setAttribute("aria-label", S.CTRL_AREA_ARIA(area, S.AREA_NAMES[area]));
   setControlLabel(el.ctrlArea, S.CTRL_AREA_LABEL(area));
   el.modeBarcode.setAttribute("aria-pressed", String(mode === "barcode"));
   el.modeText.setAttribute("aria-pressed", String(mode === "text"));
-  el.modeRead.setAttribute("aria-pressed", String(mode === "read"));
-  el.ctrlArea.hidden = mode === "read";
-  el.readShutter.hidden = mode !== "read" || ocrState === "failed";
-  el.readShutter.disabled = ocrBusy || !camera.active;
   el.ctrlType.hidden = mode !== "barcode";
   el.ctrlTypeLabel.textContent = S.TYPE_CTRL(S.TYPE_LABELS[codeType]);
   el.ctrlType.setAttribute("aria-label", S.TYPE_ARIA[codeType]);
   el.ctrlType.toggleAttribute("data-locked", codeType !== "all");
   renderTextChrome();
-  renderReadChrome();
   updateGuideBand();
 }
 
@@ -1549,10 +1363,6 @@ function renderTextChrome(): void {
   const label = activePattern ? patternLabel(activePattern) : null;
   el.ctrlPattern.hidden = !text || ocrState === "failed";
   el.btnOcrRetry.hidden = !text || (ocrState !== "failed" && !matchFailed);
-  if (mode === "read") {
-    el.readShutter.hidden = ocrState === "failed";
-    el.btnOcrRetry.hidden = ocrState !== "failed";
-  }
   el.ctrlPatternLabel.textContent = label ? S.PATTERN_CTRL(label) : S.PATTERN_CTRL_EMPTY;
   el.ctrlPattern.setAttribute("aria-label", label ? S.PATTERN_CTRL_ARIA(label) : S.PATTERN_CTRL_EMPTY);
   el.patternSummary.hidden = !label;
@@ -1574,13 +1384,13 @@ function ensureOcr(): void {
   ocrPercent = null;
   ocrMilestoneAnnounced = false;
   renderTextChrome();
-  if (mode === "text" || mode === "read") setPill(loadText());
+  if (mode === "text") setPill(loadText());
   announce(S.LIVE_TEXT_LOADING);
   reader
     .load((fraction) => {
       ocrPercent = Math.round(fraction * 100);
       renderTextChrome();
-      if ((mode === "text" || mode === "read") && !el.camera.hidden) setPill(loadText());
+      if (mode === "text" && !el.camera.hidden) setPill(loadText());
       if (!ocrMilestoneAnnounced && ocrPercent >= 50 && ocrPercent < 100) {
         ocrMilestoneAnnounced = true;
         announce(S.LIVE_TEXT_PROGRESS(ocrPercent));
@@ -1590,7 +1400,6 @@ function ensureOcr(): void {
       () => {
         ocrState = "ready";
         renderTextChrome();
-        if (mode === "read") { setPill(readIdlePill()); return; }
         if (mode !== "text") return;
         setPill(textIdlePill());
         if (activePattern) announce(S.LIVE_TEXT_READY(patternTarget(activePattern)));
@@ -1600,7 +1409,6 @@ function ensureOcr(): void {
         ocrState = "failed";
         ocrPercent = null;
         renderTextChrome();
-        if (mode === "read") { setPill(S.TEXT_LOAD_FAILED); announce(S.LIVE_TEXT_FAILED); return; }
         if (mode !== "text") return;
         setPill(S.TEXT_LOAD_FAILED);
         announce(S.LIVE_TEXT_FAILED);
@@ -1760,570 +1568,11 @@ async function onTextMatch(match: TextMatch, pattern: Pattern, crop: Crop, scale
 
 el.modeBarcode.addEventListener("click", () => setMode("barcode"));
 el.modeText.addEventListener("click", () => setMode("text"));
-el.modeRead.addEventListener("click", () => setMode("read"));
-
-function readPartNumber(): number {
-  return addingPart ? readParts.length + 1 : 0;
-}
-
-function readIdlePill(): string {
-  const part = readPartNumber();
-  return part ? S.READ_PILL_PART(part) : S.READ_PILL_READY;
-}
-
-function readShutterText(): string {
-  const part = readPartNumber();
-  return part ? S.READ_SHUTTER_PART(part) : S.READ_SHUTTER;
-}
-
-// Camera chrome for Add more: Back to text stands in for the mode switch,
-// because switching mode mid-read would orphan the parts.
-function renderReadChrome(): void {
-  const part = mode === "read" ? readPartNumber() : 0;
-  el.modeSwitch.hidden = part > 0;
-  el.readBack.hidden = part === 0;
-  if (!ocrBusy) el.readShutterLabel.textContent = readShutterText();
-  el.readShutter.setAttribute("aria-label", part ? S.READ_SHUTTER_PART(part) : S.READ_SHUTTER_ARIA);
-}
-
-function readHintPill(hint: FrameHint): string {
-  if (hint === "blur") return S.READ_PILL_STEADY;
-  if (hint === "glare") return camera.torchOn ? S.READ_PILL_GLARE_LIGHT : S.READ_PILL_GLARE;
-  if (hint === "dark") return camera.torchSupported && !camera.torchOn ? S.READ_PILL_DARK : S.READ_PILL_DARK_NO_LIGHT;
-  return readIdlePill();
-}
-
-function startReadHints(): void {
-  if (readHintTimer) return;
-  readHintLast = null;
-  readHintTimer = window.setInterval(sampleReadHint, READ_HINT_INTERVAL_MS);
-}
-
-function stopReadHints(): void {
-  window.clearInterval(readHintTimer);
-  readHintTimer = 0;
-}
-
-// Judges a small copy of the guide area, without OCR. Hints are advice only:
-// the shutter stays enabled whatever they say.
-function sampleReadHint(): void {
-  const video = el.video;
-  if (mode !== "read" || !camera.active || el.camera.hidden || video.hidden || video.paused || video.readyState < 2) {
-    if (mode !== "read" || !camera.active) stopReadHints();
-    return;
-  }
-  if (ocrBusy || ocrState !== "ready" || scanPauseTimer || pillTimer || readSheetOpen() || el.history.open || el.patterns.open || !hintContext) return;
-  const crop = guideCrop(video.videoWidth, video.videoHeight);
-  if (!crop) return;
-  const scale = Math.min(1, READ_HINT_WIDTH / Math.max(crop.width, crop.height));
-  const width = Math.max(3, Math.round(crop.width * scale));
-  const height = Math.max(3, Math.round(crop.height * scale));
-  hintCanvas.width = width;
-  hintCanvas.height = height;
-  hintContext.drawImage(video, crop.x, crop.y, crop.width, crop.height, 0, 0, width, height);
-  const hint = assessFrame(hintContext.getImageData(0, 0, width, height).data, width, height);
-  // A hint must hold for two samples before the pill changes, so a single
-  // shaky frame does not flicker the text.
-  const previous = readHintLast;
-  readHintLast = hint;
-  if (hint !== previous) return;
-  const text = readHintPill(hint);
-  if (el.pill.textContent !== text) setPill(text);
-  // Spoken at most every 4 s, and only when the text differs from the last
-  // one spoken, so screen reader users are not flooded.
-  const now = performance.now();
-  if (text !== readHintAnnounced && now - readHintAnnouncedAt >= READ_HINT_ANNOUNCE_MS) {
-    readHintAnnounced = text;
-    readHintAnnouncedAt = now;
-    announce(text);
-  }
-}
-
-function readStage(label: string, percent: number): void {
-  el.readStage.textContent = label;
-  el.readProgress.value = percent;
-  announce(label);
-}
-
-function readFailure(reason: string, retry: boolean): void {
-  el.readProcessing.close();
-  el.readFailureReason.textContent = reason;
-  el.readRetry.hidden = !retry;
-  el.readFailure.showModal();
-  el.readFailureTitle.focus();
-}
-
-function appendMarkedText(target: HTMLElement, value: string, words: readonly MarkedWord[]): void {
-  let offset = 0;
-  for (const word of words) {
-    const at = value.indexOf(word.text, offset);
-    if (at < 0) continue;
-    target.append(document.createTextNode(value.slice(offset, at)));
-    if (word.unclear) {
-      const marker = document.createElement("span");
-      marker.className = "reader-unclear";
-      marker.textContent = word.text;
-      const label = document.createElement("span");
-      label.className = "visually-hidden";
-      label.textContent = S.READ_UNCLEAR_SUFFIX;
-      marker.append(label);
-      target.append(marker);
-    } else target.append(document.createTextNode(word.text));
-    offset = at + word.text.length;
-  }
-  target.append(document.createTextNode(value.slice(offset)));
-}
-
-function appendSpeechSentences(target: HTMLElement, value: string, words: readonly MarkedWord[]): void {
-  let offset = 0;
-  for (const sentence of sentenceChunks(value, words)) {
-    target.append(document.createTextNode(value.slice(offset, sentence.start)));
-    const span = document.createElement("span");
-    span.className = "reader-sentence";
-    appendMarkedText(span, sentence.text, sentence.words);
-    target.append(span);
-    speechTargets.push(span);
-    offset = sentence.start + sentence.text.length;
-  }
-  target.append(document.createTextNode(value.slice(offset)));
-}
-
-function renderReadDocument(readDoc: ReadDocument): void {
-  el.readResultText.replaceChildren();
-  speechTargets = [];
-  // With parts, each starts with an h2 label and detected headings drop to h3.
-  const labelled = readDoc.parts.length > 1;
-  for (const part of readDoc.parts) {
-    if (labelled) {
-      const label = document.createElement("h2");
-      label.className = "reader-part";
-      label.tabIndex = -1;
-      label.textContent = S.READ_PART(part.number);
-      el.readResultText.append(label);
-    }
-    for (const block of part.blocks) {
-      if (block.kind === "steps") {
-        const list = document.createElement("ol");
-        for (const step of block.steps) {
-          const item = document.createElement("li");
-          item.value = step.number;
-          appendSpeechSentences(item, step.text, step.words);
-          list.append(item);
-        }
-        el.readResultText.append(list);
-        if (block.checkOrder) {
-          const note = document.createElement("p");
-          note.className = "reader-order-note";
-          note.textContent = S.READ_STEP_ORDER(block.steps.map((step) => step.number).join(", "));
-          el.readResultText.append(note);
-        }
-      } else if (block.kind === "unreadable") {
-        const note = document.createElement("p");
-        note.className = "reader-unreadable";
-        note.textContent = S.READ_UNREADABLE;
-        speechTargets.push(note);
-        el.readResultText.append(note);
-      } else {
-        const element = document.createElement(block.kind === "heading" ? labelled ? "h3" : "h2" : "p");
-        appendSpeechSentences(element, block.text, block.words);
-        el.readResultText.append(element);
-      }
-    }
-  }
-}
-
-function showCurrentSpeech(): void {
-  const target = speechTargets[currentSpeechIndex];
-  if (!target) return;
-  userScrolledReader = false;
-  el.readShowCurrent.hidden = true;
-  target.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
-}
-
-function updateSpeech(state: SpeechState, index: number): void {
-  speechState = state;
-  currentSpeechIndex = index;
-  for (const [position, target] of speechTargets.entries()) target.classList.toggle("reader-sentence-current", position === index && state !== "idle" && state !== "error" && state !== "unavailable");
-  el.readAloud.textContent = state === "paused" ? S.READ_RESUME : state === "speaking" ? S.READ_PAUSE : S.READ_ALOUD;
-  el.readStop.hidden = state !== "speaking" && state !== "paused";
-  el.readLarger.hidden = !el.readStop.hidden;
-  if (state === "unavailable") el.readSpeechStatus.textContent = S.READ_ALOUD_NONE;
-  else if (state === "error") el.readSpeechStatus.textContent = S.READ_ALOUD_ERROR;
-  else if (state === "speaking") {
-    el.readSpeechStatus.textContent = "";
-    const target = speechTargets[index];
-    if (target && (!userScrolledReader || target.getBoundingClientRect().bottom < el.readResultScroll.getBoundingClientRect().top || target.getBoundingClientRect().top > el.readResultScroll.getBoundingClientRect().bottom)) showCurrentSpeech();
-    else el.readShowCurrent.hidden = false;
-  } else if (state === "idle") {
-    userScrolledReader = false;
-    el.readShowCurrent.hidden = true;
-  }
-}
-
-if ("speechSynthesis" in window) {
-  const engine: SpeechEngine = {
-    speak: (utterance) => window.speechSynthesis.speak(utterance as unknown as SpeechSynthesisUtterance),
-    cancel: () => window.speechSynthesis.cancel(),
-    pause: () => window.speechSynthesis.pause(),
-    resume: () => window.speechSynthesis.resume(),
-    getVoices: () => window.speechSynthesis.getVoices(),
-    onVoicesChanged: typeof window.speechSynthesis.addEventListener === "function"
-      ? (listener) => {
-        window.speechSynthesis.addEventListener("voiceschanged", listener);
-        return () => window.speechSynthesis.removeEventListener("voiceschanged", listener);
-      }
-      : undefined,
-    get paused() { return window.speechSynthesis.paused; },
-  };
-  speech = new ReadSpeech(engine, updateSpeech);
-  el.readAloud.hidden = false;
-}
-el.readAloud.addEventListener("click", () => {
-  if (!speech || !readDocument) return;
-  if (speechState === "speaking") speech.pause();
-  else if (speechState === "paused") speech.resume();
-  else {
-    userScrolledReader = false;
-    speech.start(speechUnits(readDocument));
-  }
-});
-el.readStop.addEventListener("click", () => {
-  speech?.stop();
-  el.readSpeechStatus.textContent = S.READ_STOPPED;
-  announce(S.READ_STOPPED);
-});
-el.readShowCurrent.addEventListener("click", showCurrentSpeech);
-for (const event of ["wheel", "touchmove", "pointermove"] as const) el.readResultScroll.addEventListener(event, () => { if (speechState === "speaking") userScrolledReader = true; }, { passive: true });
-
-function updateReadSize(): void {
-  el.readResult.dataset.size = String(readSize);
-  el.readSmaller.disabled = readSize === 1;
-  el.readLarger.disabled = readSize === 5;
-  el.readSmaller.setAttribute("aria-label", readSize === 1 ? S.READ_SMALLEST : S.READ_SMALLER_ARIA(readSize));
-  el.readLarger.setAttribute("aria-label", readSize === 5 ? S.READ_LARGEST : S.READ_LARGER_ARIA(readSize));
-}
-
-function changeReadSize(delta: number): void {
-  const blocks = [...el.readResultText.children] as HTMLElement[];
-  const scrollTop = el.readResultScroll.getBoundingClientRect().top;
-  const anchor = blocks.find((block) => block.getBoundingClientRect().top >= scrollTop) ?? blocks.at(-1);
-  const before = anchor?.getBoundingClientRect().top ?? scrollTop;
-  readSize = Math.max(1, Math.min(5, readSize + delta));
-  updateReadSize();
-  if (anchor) el.readResultScroll.scrollTop += anchor.getBoundingClientRect().top - before;
-  try { localStorage.setItem("read-size-v1", String(readSize)); } catch { /* Size still works. */ }
-}
-
-async function processRead(still: HTMLCanvasElement, token: number): Promise<void> {
-  readStage(S.READ_STAGE_READING, 35);
-  try {
-    const blocks = await reader.readPage(still);
-    if (token !== readToken || mode !== "read") return;
-    const gate = assessRead(blocks);
-    if (gate !== "ok") {
-      readFailure(gate === "none" ? S.READ_FAIL_NONE : gate === "small" ? S.READ_FAIL_SMALL : S.READ_FAIL_UNCLEAR, false);
-      return;
-    }
-    if (!addingPart) {
-      readParts = [];
-      readPartLines = [];
-    }
-    const number = readParts.length + 1;
-    readParts = [...readParts, structurePage(blocks, number, readPartLines.at(-1))];
-    readPartLines = [...readPartLines, pageLines(blocks)];
-    addingPart = false;
-    renderReadChrome();
-    readStage(S.READ_STAGE_PERCENT(100), 100);
-    el.readProcessing.close();
-    openReader();
-    if (number > 1) {
-      const label = [...el.readResultText.querySelectorAll<HTMLElement>(".reader-part")].at(-1);
-      label?.scrollIntoView({ block: "start" });
-      label?.focus();
-      announce(S.READ_PART_ADDED(number));
-    }
-  } catch {
-    if (token === readToken && mode === "read") readFailure(S.READ_FAIL_ERROR, true);
-  } finally {
-    if (token === readToken) {
-      ocrBusy = false;
-      el.readShutter.disabled = false;
-    }
-  }
-}
-
-// Shows readParts in the reader with the camera stopped behind it.
-function openReader(): void {
-  readOpened = null;
-  stopReadHints();
-  camera.stop();
-  el.camera.hidden = true;
-  showReader(buildReadDocument(readParts));
-}
-
-function showReader(readDoc: ReadDocument): void {
-  readDocument = readDoc;
-  renderReadDocument(readDoc);
-  el.readResultTitle.textContent = readOpened ? readOpened.title : S.READ_RESULT_TITLE;
-  el.readSpeechStatus.textContent = "";
-  updateReadSize();
-  el.readCopyStatus.textContent = readOpened?.truncated ? S.READ_TRUNCATED : "";
-  el.readCopyFallback.hidden = true;
-  el.readConfirm.hidden = true;
-  el.readActions.hidden = false;
-  el.readRetakePart.textContent = readParts.length > 1 ? S.READ_RETAKE_PART(readParts.length) : S.READ_RETAKE;
-  renderSaveState();
-  el.readResult.showModal();
-  el.readResultTitle.focus();
-}
-
-function renderSaveState(): void {
-  const saved = !readOpened && readSavedParts === readParts;
-  el.readSave.hidden = readOpened !== null;
-  el.readSave.disabled = saved;
-  el.readSave.textContent = saved ? S.READ_SAVED : S.READ_SAVE;
-  el.readDelete.hidden = readOpened === null;
-  // A saved read has no photo or camera context to add to.
-  el.readEndActions.hidden = readOpened !== null;
-}
-
-// Saves the capture shown in the reader. Reports failure honestly and returns
-// whether the read is now in History.
-function saveRead(): boolean {
-  if (!readDocument || readOpened) return false;
-  const result = reads.save(readDocument);
-  if (!result.ok) {
-    el.readCopyStatus.textContent = S.READ_SAVE_FAILED;
-    announce(S.READ_SAVE_FAILED);
-    return false;
-  }
-  readSavedParts = readParts;
-  renderSaveState();
-  updateHistoryEntryPoints();
-  const status = result.entry?.truncated ? `${S.READ_SAVED_STATUS}. ${S.READ_TRUNCATED}` : S.READ_SAVED_STATUS;
-  el.readCopyStatus.textContent = status;
-  announce(status);
-  return true;
-}
-
-// Opens a saved read over the History panel; Done returns to History.
-function openSavedRead(entry: SavedRead): void {
-  readOpened = entry;
-  showReader(entry.document);
-}
-
-function closeSavedRead(deleted = false): void {
-  const id = readOpened?.id;
-  if (speechState === "speaking" || speechState === "paused") announce(S.READ_STOPPED);
-  speech?.stop();
-  readOpened = null;
-  readDocument = null;
-  el.readResult.close();
-  renderHistory();
-  updateHistoryEntryPoints();
-  const row = id && !deleted ? el.historyList.querySelector<HTMLElement>(`[data-read-id="${CSS.escape(id)}"]`) : null;
-  (row ?? el.historyTitle).focus();
-  if (deleted) announce(S.READ_DELETED);
-}
-
-function showReadConfirm(kind: "close" | "delete"): void {
-  readConfirmKind = kind;
-  const question = kind === "close" ? S.READ_CONFIRM_CLOSE : S.READ_CONFIRM_DELETE;
-  el.readConfirmText.textContent = question;
-  el.readSaveClose.hidden = kind !== "close";
-  el.readKeep.textContent = kind === "close" ? S.READ_KEEP_READING : S.BTN_CANCEL;
-  el.readDiscard.textContent = kind === "close" ? S.READ_DISCARD : S.READ_DELETE;
-  el.readActions.hidden = true;
-  el.readConfirm.hidden = false;
-  el.readKeep.focus();
-  announce(question);
-}
-
-function discardRead(): void {
-  readParts = [];
-  readPartLines = [];
-  readSavedParts = null;
-  addingPart = false;
-  readerToCamera();
-}
-
-// Leaves the reader for the camera. Speech stops first, then the camera
-// restarts with focus on the shutter.
-function readerToCamera(): void {
-  if (speechState === "speaking" || speechState === "paused") announce(S.READ_STOPPED);
-  speech?.stop();
-  readStill = null;
-  readDocument = null;
-  el.readResult.close();
-  renderReadChrome();
-  showLiveVideo();
-  void startCamera().then(() => {
-    if (mode === "read" && !el.camera.hidden && !el.readShutter.hidden) el.readShutter.focus();
-  });
-}
-
-async function takeReadPhoto(): Promise<void> {
-  if (mode !== "read" || !camera.active || ocrBusy) return;
-  const token = ++readToken;
-  ocrBusy = true;
-  el.readShutter.disabled = true;
-  el.readShutterLabel.textContent = S.READ_SHUTTER_BUSY;
-  readStage(S.READ_STAGE_PREPARING, 10);
-  el.readProcessing.showModal();
-  el.readStage.focus();
-  try {
-    if (!reader.ready) await reader.load(() => undefined);
-    if (token !== readToken) return;
-    const photo = await camera.capturePhoto();
-    if (token !== readToken) return;
-    let dimensions: { width: number; height: number };
-    if (photo instanceof Blob) {
-      if (typeof createImageBitmap === "function") {
-        const image = await createImageBitmap(photo);
-        dimensions = { width: image.width, height: image.height };
-        image.close();
-      } else {
-        const url = URL.createObjectURL(photo);
-        try {
-          const image = new Image();
-          image.src = url;
-          await image.decode();
-          dimensions = { width: image.naturalWidth, height: image.naturalHeight };
-        } finally { URL.revokeObjectURL(url); }
-      }
-    } else dimensions = photo;
-    if (token !== readToken) return;
-    const crop = readGuideCrop(el.viewfinder.getBoundingClientRect(), el.video.getBoundingClientRect(), dimensions,
-      { width: el.video.videoWidth, height: el.video.videoHeight });
-    if (!crop) throw new Error("Read guide is outside the camera image");
-    if (frameContext && el.video.videoWidth && el.video.videoHeight) {
-      el.frame.width = el.video.videoWidth;
-      el.frame.height = el.video.videoHeight;
-      frameContext.drawImage(el.video, 0, 0, el.frame.width, el.frame.height);
-      el.video.pause();
-      el.video.hidden = true;
-      el.frame.hidden = false;
-      el.viewfinder.classList.add("locked");
-      setPill("");
-    }
-    const still = await cropReadStill(photo, crop);
-    if (token !== readToken) return;
-    readStill = still;
-    await processRead(still, token);
-  } catch {
-    if (token === readToken) readFailure(S.READ_FAIL_ERROR, false);
-  } finally {
-    if (token === readToken) {
-      ocrBusy = false;
-      el.readShutter.disabled = false;
-      el.readShutterLabel.textContent = readShutterText();
-    }
-  }
-}
-
-el.readShutter.addEventListener("click", () => void takeReadPhoto());
-el.readCancel.addEventListener("click", () => {
-  readToken++;
-  readStill = null;
-  ocrBusy = false;
-  el.readShutter.disabled = false;
-  el.readProcessing.close();
-  el.readShutterLabel.textContent = readShutterText();
-  returnToLiveCamera();
-  el.readShutter.focus();
-});
-el.readProcessing.addEventListener("cancel", (event) => { event.preventDefault(); el.readCancel.click(); });
-el.readRetry.addEventListener("click", () => {
-  if (!readStill || ocrBusy) return;
-  el.readFailure.close();
-  el.readProcessing.showModal();
-  el.readStage.focus();
-  ocrBusy = true;
-  void processRead(readStill, ++readToken);
-});
-el.readRetake.addEventListener("click", () => {
-  readStill = null;
-  el.readFailure.close();
-  returnToLiveCamera();
-  el.readShutter.focus();
-});
-// Escape or a back gesture closes the sheet natively; treat it as Retake so
-// the frozen frame and the old still are dropped.
-el.readFailure.addEventListener("cancel", (event) => { event.preventDefault(); el.readRetake.click(); });
-el.readDone.addEventListener("click", () => {
-  if (readOpened) closeSavedRead();
-  else if (readParts.length >= 2 && readSavedParts !== readParts) showReadConfirm("close");
-  else discardRead();
-});
-el.readSave.addEventListener("click", () => {
-  if (saveRead()) el.readDone.focus();
-});
-el.readDelete.addEventListener("click", () => showReadConfirm("delete"));
-el.readSaveClose.addEventListener("click", () => {
-  if (saveRead()) discardRead();
-  else {
-    el.readConfirmText.textContent = S.READ_SAVE_FAILED;
-    el.readKeep.focus();
-  }
-});
-el.readDiscard.addEventListener("click", () => {
-  if (readConfirmKind === "close") {
-    discardRead();
-    return;
-  }
-  if (readOpened && reads.delete(readOpened.id)) closeSavedRead(true);
-  else {
-    el.readConfirmText.textContent = S.READ_DELETE_FAILED;
-    announce(S.READ_DELETE_FAILED);
-    el.readKeep.focus();
-  }
-});
-el.readKeep.addEventListener("click", () => {
-  el.readConfirm.hidden = true;
-  el.readActions.hidden = false;
-  (readConfirmKind === "delete" ? el.readDelete : el.readDone).focus();
-});
-el.readAddMore.addEventListener("click", () => {
-  addingPart = true;
-  readerToCamera();
-});
-el.readRetakePart.addEventListener("click", () => {
-  readParts = readParts.slice(0, -1);
-  readPartLines = readPartLines.slice(0, -1);
-  addingPart = readParts.length > 0;
-  readerToCamera();
-});
-el.readBack.addEventListener("click", () => {
-  if (ocrBusy || !readParts.length) return;
-  addingPart = false;
-  renderReadChrome();
-  openReader();
-});
-el.readSmaller.addEventListener("click", () => changeReadSize(-1));
-el.readLarger.addEventListener("click", () => changeReadSize(1));
-el.readCopy.addEventListener("click", async () => {
-  if (!readDocument) return;
-  const text = readText(readDocument);
-  const copied = await copyText(text);
-  el.readCopyStatus.textContent = copied ? S.STATUS_COPIED : S.READ_COPY_FAILED;
-  if (copied) el.readCopyFallback.hidden = true;
-  else {
-    el.readCopyFallback.value = text;
-    el.readCopyFallback.hidden = false;
-    selectForManualCopy(el.readCopyFallback);
-  }
-});
-// Escape never discards: with the confirmation showing it keeps reading.
-el.readResult.addEventListener("cancel", (event) => {
-  event.preventDefault();
-  (el.readConfirm.hidden ? el.readDone : el.readKeep).click();
-});
-el.readResult.addEventListener("close", () => speech?.stop());
 el.ctrlPattern.addEventListener("click", () => openPatterns(el.ctrlPattern));
 el.btnOcrRetry.addEventListener("click", () => {
   if (ocrState === "failed") ensureOcr();
   else resumeScanning(true);
-  (mode === "read" ? el.readShutter : el.ctrlPattern).focus();
+  el.ctrlPattern.focus();
 });
 
 // ---------------------------------------------------------------------------
@@ -2651,36 +1900,6 @@ function fillStaticText(): void {
   el.modeBarcode.setAttribute("aria-label", S.MODE_BARCODE_ARIA);
   el.modeText.textContent = S.MODE_TEXT;
   el.modeText.setAttribute("aria-label", S.MODE_TEXT_ARIA);
-  el.modeRead.textContent = S.MODE_READ;
-  el.modeRead.setAttribute("aria-label", S.MODE_READ_ARIA);
-  el.readShutterLabel.textContent = S.READ_SHUTTER;
-  el.readShutter.setAttribute("aria-label", S.READ_SHUTTER_ARIA);
-  el.readBack.textContent = S.READ_BACK_TO_TEXT;
-  el.readAddMore.textContent = S.READ_ADD_MORE;
-  el.readKeep.textContent = S.READ_KEEP_READING;
-  el.readDiscard.textContent = S.READ_DISCARD;
-  el.readSave.textContent = S.READ_SAVE;
-  el.readDelete.textContent = S.READ_DELETE;
-  el.readSaveClose.textContent = S.READ_SAVE_CLOSE;
-  el.readRowHint.textContent = S.HISTORY_READ_HINT;
-  el.readNote.textContent = S.READ_STAGE_NOTE;
-  el.readCancel.textContent = S.READ_CANCEL;
-  el.readFailureTitle.textContent = S.READ_FAIL_TITLE;
-  el.readRetry.textContent = S.TEXT_RETRY;
-  el.readRetake.textContent = S.READ_FAIL_RETAKE;
-  el.readTipsTitle.textContent = S.READ_TIPS;
-  el.readTipsText.textContent = S.READ_TIPS_TEXT;
-  el.readResultTitle.textContent = S.READ_RESULT_TITLE;
-  el.readSafety.textContent = S.READ_SAFETY;
-  el.readSmaller.textContent = S.READ_SMALLER;
-  el.readLarger.textContent = S.READ_LARGER;
-  el.readCopy.textContent = S.READ_COPY;
-  el.readCopyFallback.setAttribute("aria-label", S.READ_COPY_FALLBACK);
-  el.readDone.textContent = S.READ_DONE;
-  el.readAloud.textContent = S.READ_ALOUD;
-  el.readAloud.setAttribute("aria-description", S.READ_ALOUD_DESC);
-  el.readStop.textContent = S.READ_STOP;
-  el.readShowCurrent.textContent = S.READ_SHOW_CURRENT;
   el.btnOcrRetry.textContent = S.TEXT_RETRY;
   el.patternsTitle.textContent = S.PATTERN_TITLE;
   el.patternsOff.textContent = S.PATTERN_STORAGE_OFF;
