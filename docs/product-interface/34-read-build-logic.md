@@ -381,3 +381,113 @@ New unit tests failed before the change for the intended reasons (missing `build
 - F2, F3 and F5 were traced in source and not reproduced in a browser.
 - F6: browsers that fill voices late, and whether 1000 ms is enough on them, need device checks.
 - Android back gesture on the failure sheet, iOS frame capture after F4, and pinch zoom kept across Barcode/Text need real devices.
+
+# T10: Live hints, quality gates and Add more
+
+## Spec read and assumptions
+
+Building: live capture hints, cause-specific read failures and multi-photo reads for Read mode users. Done means the pill advises on blur, glare and darkness without blocking the shutter, a failed read names its cause, and Add more appends parts that Done will not discard silently.
+
+- Git remains with the lead. No branch, commit, stash, reset or push was used.
+- Dark is checked before blur: Laplacian variance cannot be measured on an underexposed frame. Otherwise the design order holds (blur, then glare).
+- Dark uses the 99th-percentile luma, not the mean, so white print on a black label is not called dark.
+- A frame with almost no detail (luma variance under 16) is never called blur; the pill keeps "Fill the frame with the text".
+- Overlap removal drops only the leading lines of a new part that exactly match one of the previous part's last five lines. If that would empty the part, the part is kept whole, so a photo never becomes a blank Part n.
+- With 2 or more parts, every part gets an h2 label, Part 1 included, and detected headings become h3. The design draws only "Part 2", so labelling Part 1 keeps the heading levels unbroken.
+- Done confirmation offers Discard and Keep reading (Save is T14). Escape on the confirmation keeps reading; it never discards.
+- The curve cause (READ_FAIL_CURVE) is not built: the design leaves detection to engineering and nothing in the OCR result identifies it reliably.
+
+## Spec coverage
+
+| Requirement | Files | Test |
+|---|---|---|
+| `assessFrame` blur, glare, dark, ready | `src/read-quality.ts` | `tests/read-quality.test.ts`: planted sharp, defocused, glare, small highlight, dark, black label, flat frame, size mismatch |
+| `assessRead` none, small, unclear, ok | `src/read-quality.ts` | `tests/read-quality.test.ts`: empty, blank words, small, majority unclear, exactly half, small over unclear, ok |
+| Hints sampled every 300 ms in Read only, pill throttled, spoken at most every 4 s, shutter never disabled | `src/main.ts` (`sampleReadHint`, `startReadHints`, `stopReadHints`) | screens: dark clip shows and announces "Too dark: find more light" with the shutter enabled |
+| Failure sheet cause from `assessRead` | `src/main.ts` (`processRead`), `src/strings.ts` | Unit tests for the gate; screens blank clip still reaches "No text found" |
+| Add more appends a part, exact join duplicates dropped | `src/read-structure.ts` (`structurePage`, `pageLines`), `src/main.ts` | `tests/read-structure.test.ts`: join trimming, older lines kept, full repeat kept whole, line order; screens: Part 1 and Part 2 labels, focus on Part 2, "Part 2 added." |
+| Back to text, Retake and Retake part n | `index.html`, `src/main.ts`, `src/styles.css` | screens: Retake part 2 returns to part 2 capture, Back to text restores Part 1 alone, Retake label |
+| Done asks before discarding 2 or more parts | `index.html`, `src/main.ts`, `src/styles.css` | screens: confirmation with focus on Keep reading, Escape keeps reading, Discard returns to the camera chrome |
+| Barcode, Text, chooser, zoom and the F1 to F9 fixes intact | `src/main.ts` | Existing screens checks, including the F1 and F4 checks, pass unchanged |
+
+## Thresholds and evidence
+
+Measured on 2026-12-10 with the 26 iPhone photos in samplephotos/ (git-excluded). Each photo was cropped to a guide-like centre (92% width, 60% height) and scaled to a 320 px long edge, then degraded synthetically. Every check went through `assessFrame` itself:
+
+| Set (26 frames each) | Result |
+|---|---|
+| Sharp originals | 26 ready |
+| Gaussian blur, 1 px at 320 px | 25 blur, 1 ready |
+| 30% exposure | 26 dark |
+| White ellipse over about 6% of the frame | 26 glare |
+
+- Blur: Laplacian variance divided by luma variance under 0.1. Sharp photos scored 0.134 or more and blurred copies 0.109 or less. Raw Laplacian variance overlapped (sharp minimum 276 against a blurred maximum of 311), so the ratio is used. Confidence MED: live video frames are softer than processed stills. One-axis motion blur is not detected; a 5 px horizontal smear still scored up to 0.47.
+- Glare: more than 3% of pixels at luma 250 or above. The photos peaked at 1.6% (IMG_5246, a glossy bottle). Confidence MED.
+- Dark: 99th-percentile luma under 100. The photos' minimum was 173, and quarter-exposure copies scored 43 to 59. Confidence MED; real dim-room frames carry sensor noise that was not simulated.
+- Too small: median word box height under 14 px. Run on the prepared 2000 px PNGs with tesseract.js 7.0.0 at PSM 3: photos that read had medians of 18 to 49 px, except IMG_5247 at 14 (46% unclear, passes). At 40% scale most fell to 8 to 12 px. Confidence MED; app stills are guide crops at up to 2600 px, so their text is larger.
+- Unclear: more than half of the words under confidence 60, as the plan states. Full-size photos that read stayed at or under 49% (IMG_5239 and IMG_5240 sit at 49%). The noise reads IMG_5228 and IMG_5243 reached 91% and 83%.
+
+## Design decisions
+
+- HIGH | `read-quality.ts` is pure and takes RGBA from `getImageData`, so the planted-frame tests run in Node.
+- HIGH | Reuse: `guideCrop` for the hint crop, `setPill` and `announce` for output, `structurePage` with a part number and previous lines for joins, and `buildReadDocument` for the parts.
+- HIGH | The pill changes only after the same hint holds for two samples (about 600 ms). Speech fires only when the text differs from the last one spoken and at least 4 s have passed.
+- MED | Hints pause while OCR loads, a status flash shows, a sheet or panel is open, or the video is frozen. To support this, `setPill` now zeroes `pillTimer`, so a pending flash can be detected.
+- HIGH | The reader has its own live region (`#read-result-live`), routed through `announce`, so "Part n added." and the confirmation reach screen readers inside the modal.
+- MED | Leaving the reader for the camera (Done, Discard, Add more, Retake) focuses Take photo once the camera restarts, per design section 6. Done used to leave focus on History.
+
+## Self-review
+
+- R1 | HIGH | src/main.ts sampleReadHint | `pillTimer` was never zeroed after use, so the first status flash would have stopped all hints | `setPill` zeroes it; fixed before the first run.
+- R2 | MED | src/main.ts takeReadPhoto | stopping hints at capture left them stopped after Cancel or Retake from the failure sheet, because `returnToLiveCamera` does not restart them | removed the stop; sampling already skips frozen or busy states.
+- R3 | LOW | scripts/screens.mjs | the first screens run failed "Discard did not return to the camera": the check used visibility while the camera restart was still pending | the check now reads the `hidden` state, which keeps the existing pending-restart check for Barcode.
+- No other findings.
+
+## Verification evidence
+
+```text
+rtk node --test tests/read-quality.test.ts
+# tests 14
+# pass 14
+# fail 0
+```
+
+```text
+rtk npm test
+# tests 108
+# pass 108
+# fail 0
+```
+
+```text
+rtk npm run build
+✓ built in 96ms
+```
+
+```text
+PLAYWRIGHT_MODULE=... node scripts/screens.mjs
+Screens: passed, including Read capture, Add more, Done confirmation, dark hint, cancel, blank failure, and Barcode/Text checks
+exit=0
+```
+
+- `rtk git diff --check`: exit 0.
+- New unit tests failed before the code existed: the module was missing, and `pageLines` was not exported.
+- New screenshots: `16-read-add-more`, `17-read-two-parts`, `18-read-done-confirm` and `19-read-hint-dark`, in light and dark. `scripts/make-read-video.py` gained `--dark`.
+
+## Out of scope and adjacent notes
+
+- SUSPECTED: `announce` targets `#live` while the Read processing and failure sheets are open as modals. Content outside a modal is inert, so stage announcements may not be spoken. Not changed.
+- `READ_UNREADABLE` and `READ_TIPS_TEXT` predate Add more. The design versions add "use Add more" and two more tip lines. Not changed.
+- Save, Share, the Save and close option and History rows for reads remain T14.
+
+## Docs
+
+- README Read mode paragraph: describes the hints, Add more, Back to text, Retake, the Done confirmation and the failure causes. No changelog exists.
+
+### Unverified
+
+- Thresholds on live iPhone and Android video frames. Calibration used processed stills and synthetic degradations, not device frames, and did not cover one-axis motion blur or real low-light noise.
+- The blur and glare hints in a browser: the fake camera covered only the dark hint.
+- The "too small" and "unclear" failure sheets in a browser: covered by unit tests only.
+- A screens run of an Add more photo whose leading lines repeat the previous part: the fake clip is static, so its Part 2 repeats Part 1 in full and is kept whole by design. Join trimming is unit-tested only.
+- Hint announcements with VoiceOver and TalkBack, and the hint loop's cost on older phones.

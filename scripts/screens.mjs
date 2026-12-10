@@ -43,8 +43,10 @@ if (!existsSync(textVideoFile)) {
 }
 const readVideoFile = join(tmpdir(), "scancopy-read-page.y4m");
 const blankVideoFile = join(tmpdir(), "scancopy-read-blank.y4m");
+const darkVideoFile = join(tmpdir(), "scancopy-read-dark.y4m");
 execFileSync("python3", [join(root, "scripts/make-read-video.py"), readVideoFile]);
 execFileSync("python3", [join(root, "scripts/make-read-video.py"), blankVideoFile, "--blank"]);
+execFileSync("python3", [join(root, "scripts/make-read-video.py"), darkVideoFile, "--dark"]);
 
 // Two codes in one frame, stacked so both stay on screen in portrait: an
 // EAN-13 above the centre and a QR code below it (code chooser), and a QR
@@ -278,9 +280,11 @@ let pairCamera;
 let eggCamera;
 let readCamera;
 let blankCamera;
+let darkCamera;
 try {
   readCamera = await chromium.launch({ executablePath, args: [...baseArgs, `--use-file-for-fake-video-capture=${readVideoFile}`] });
   blankCamera = await chromium.launch({ executablePath, args: [...baseArgs, `--use-file-for-fake-video-capture=${blankVideoFile}`] });
+  darkCamera = await chromium.launch({ executablePath, args: [...baseArgs, `--use-file-for-fake-video-capture=${darkVideoFile}`] });
   pairCamera = await chromium.launch({
     executablePath,
     args: [...baseArgs, `--use-file-for-fake-video-capture=${pairVideoFile}`],
@@ -349,7 +353,48 @@ try {
       if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) problems.push(`${scheme}: reader scrolls horizontally at smallest size`);
       await page.locator("#read-result-text").evaluate((node) => { node.textContent = "<script>alert(1)</script>"; });
       if (await page.locator("#read-result-text script").count() || await page.locator("#read-result-text").textContent() !== "<script>alert(1)</script>") problems.push(`${scheme}: OCR script became markup`);
+      // Add more: the camera takes part 2 with Back to text in place of the mode switch.
+      const addPart = async () => {
+        await page.locator("#read-add-more").click();
+        await page.locator("#read-back").waitFor();
+        await page.waitForFunction(() => document.querySelector("#pill").textContent === "Part 2: point at the next part", null, { timeout: 30000 })
+          .catch(() => problems.push(`${scheme}: Add more pill`));
+        if (await page.locator("#mode-switch").isVisible() || await page.locator("#read-shutter-label").textContent() !== "Take photo of part 2") problems.push(`${scheme}: Add more camera chrome`);
+        if (await page.locator("#read-shutter").isDisabled()) problems.push(`${scheme}: shutter disabled in Add more`);
+      };
+      await addPart();
+      if (!await page.locator("#read-shutter:focus").count()) problems.push(`${scheme}: Add more did not focus the shutter`);
+      await shot(page, `16-read-add-more-${scheme}.png`);
+      await page.locator("#read-shutter").click();
+      await page.locator("#read-result[open]").waitFor({ timeout: 30000 });
+      if (JSON.stringify(await page.locator("#read-result-text h2.reader-part").allTextContents()) !== JSON.stringify(["Part 1", "Part 2"])) problems.push(`${scheme}: part labels`);
+      if (await page.evaluate(() => document.activeElement?.textContent) !== "Part 2") problems.push(`${scheme}: new part heading lacks focus`);
+      if (await page.locator("#read-result-text h3").count() < 2) problems.push(`${scheme}: headings under parts are not h3`);
+      if (await page.locator("#read-retake-part").textContent() !== "Retake part 2") problems.push(`${scheme}: Retake part label`);
+      await page.waitForFunction(() => document.querySelector("#read-result-live").textContent === "Part 2 added.", null, { timeout: 2000 })
+        .catch(() => problems.push(`${scheme}: part added not announced`));
+      await shot(page, `17-read-two-parts-${scheme}.png`);
+      // Retake part 2 keeps part 1; Back to text returns to it.
+      await page.locator("#read-retake-part").click();
+      await page.locator("#read-back").waitFor();
+      if (await page.locator("#read-shutter-label").textContent() !== "Take photo of part 2") problems.push(`${scheme}: Retake part did not return to part 2`);
+      await page.locator("#read-back").click();
+      await page.locator("#read-result[open]").waitFor();
+      if (await page.locator("#read-result-text .reader-part").count() || !(await page.locator("#read-result-text").textContent()).includes("Open the pack")) problems.push(`${scheme}: Back to text lost part 1`);
+      if (await page.locator("#read-retake-part").textContent() !== "Retake") problems.push(`${scheme}: single part Retake label`);
+      await addPart();
+      await page.locator("#read-shutter").click();
+      await page.locator("#read-result[open]").waitFor({ timeout: 30000 });
+      // Done with 2 unsaved parts asks first; Escape keeps reading.
       await page.locator("#read-done").click();
+      if (await page.locator("#read-confirm").isHidden() || !await page.locator("#read-keep:focus").count() || await page.locator("#read-actions").isVisible()) problems.push(`${scheme}: Done confirmation`);
+      await shot(page, `18-read-done-confirm-${scheme}.png`);
+      await page.keyboard.press("Escape");
+      if (!await page.locator("#read-result[open]").count() || await page.locator("#read-confirm").isVisible() || !await page.locator("#read-done:focus").count()) problems.push(`${scheme}: Escape on the confirmation`);
+      await page.locator("#read-done").click();
+      await page.locator("#read-discard").click();
+      // The camera view is still restarting here, so check the chrome state, not visibility.
+      if (await page.locator("#read-result[open]").count() || !await page.locator("#read-back[hidden]").count() || await page.locator("#mode-switch[hidden]").count()) problems.push(`${scheme}: Discard did not return to the camera`);
       // Barcode while the Read restart from Done is still pending: the start
       // settles with the Read profile and must restart once at the scan profile.
       await page.locator("#mode-barcode").click();
@@ -388,6 +433,18 @@ try {
         document.querySelector("#frame").hidden && !document.querySelector("#viewfinder").classList.contains("locked"));
       if (!live) problems.push(`${scheme}: Escape on the Read failure sheet left the frame frozen`);
       if (!await page.locator("#read-shutter:focus").count()) problems.push(`${scheme}: Escape on the Read failure sheet did not focus the shutter`);
+      await closeContext(context);
+    }
+    {
+      const { context, page } = await newPage(darkCamera, scheme, { device: iphone });
+      await startCamera(page);
+      await page.locator("#mode-read").click();
+      await page.waitForFunction(() => document.querySelector("#pill").textContent === "Too dark: find more light", null, { timeout: 30000 })
+        .catch(() => problems.push(`${scheme}: dark hint missing`));
+      await page.waitForFunction(() => document.querySelector("#live").textContent === "Too dark: find more light", null, { timeout: 5000 })
+        .catch(() => problems.push(`${scheme}: dark hint not announced`));
+      if (await page.locator("#read-shutter").isDisabled()) problems.push(`${scheme}: hint disabled the shutter`);
+      await shot(page, `19-read-hint-dark-${scheme}.png`);
       await closeContext(context);
     }
     // 01 Start screen, with history so the History link shows.
@@ -1017,6 +1074,7 @@ try {
 } finally {
   await readCamera?.close();
   await blankCamera?.close();
+  await darkCamera?.close();
   await textCamera?.close();
   await pairCamera?.close();
   await eggCamera?.close();
@@ -1029,5 +1087,5 @@ if (problems.length) {
   console.error("Problems:\n" + problems.join("\n"));
   process.exitCode = 1;
 } else {
-  console.log("Screens: passed, including Read capture, cancel, blank failure, and Barcode/Text checks");
+  console.log("Screens: passed, including Read capture, Add more, Done confirmation, dark hint, cancel, blank failure, and Barcode/Text checks");
 }

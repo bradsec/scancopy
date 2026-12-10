@@ -1,4 +1,4 @@
-"""Create a printed page or blank Y4M clip for Read camera checks."""
+"""Create a printed page, dark page or blank Y4M clip for Read camera checks."""
 
 import os
 import sys
@@ -24,6 +24,9 @@ def main() -> None:
         ]
         for index, (line, font) in enumerate(lines):
             draw.text((width // 2, 235 + index * 48), line, font=font, fill=15, anchor="mm")
+    if "--dark" in sys.argv:
+        # An underexposed page: the paper falls to luma 30.
+        image = image.point(lambda value: value * 30 // 235)
     luma = image.tobytes()
     chroma = bytes([128]) * ((width // 2) * (height // 2))
     with open(sys.argv[1], "wb") as output:

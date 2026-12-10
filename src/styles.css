@@ -1098,7 +1098,12 @@ dialog.closing::backdrop {
 .reader[data-size="3"] .read-result-text { font-size: 1.875rem; }
 .reader[data-size="4"] .read-result-text { font-size: 2.25rem; }
 .reader[data-size="5"] .read-result-text { font-size: 2.75rem; }
-.read-result-text h2 { font-size: 1.2em; line-height: 1.25; font-weight: 650; margin: 0 0 .75em; }
+.read-result-text h2, .read-result-text h3 { font-size: 1.2em; line-height: 1.25; font-weight: 650; margin: 0 0 .75em; }
+.read-result-text .reader-part ~ .reader-part { padding-top: .75em; border-top: 1px solid var(--divider); }
+.reader-end-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); max-width: 40em; margin: var(--space-4) auto 0; }
+.reader-end-actions .btn { flex: 1 1 10rem; min-height: 48px; }
+.reader-confirm { max-width: 40em; margin: 0 auto; }
+.reader-confirm .confirm-text { margin: 0 0 var(--space-2); }
 .read-result-text p, .read-result-text ol { margin: 0 0 .75em; }
 .read-result-text ol { padding-left: 1.7em; }
 .read-result-text li { padding-left: .2em; }

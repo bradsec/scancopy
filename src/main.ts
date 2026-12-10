@@ -9,7 +9,8 @@ import { nextScanArea, readScanAreas, SCAN_AREA_KEY, type ScanAreas } from "./sc
 import { ScanHistory, formatScanTime } from "./history.ts";
 import { TextReader } from "./ocr.ts";
 import { readGuideCrop, cropReadStill } from "./read-crop.ts";
-import { buildReadDocument, structurePage, type MarkedWord, type ReadDocument } from "./read-structure.ts";
+import { buildReadDocument, pageLines, structurePage, type MarkedWord, type ReadDocument, type ReadPart } from "./read-structure.ts";
+import { assessFrame, assessRead, type FrameHint } from "./read-quality.ts";
 import { readText } from "./read-history.ts";
 import { sentenceChunks, speechUnits } from "./read-sentences.ts";
 import { ReadSpeech, type SpeechEngine, type SpeechState } from "./speech.ts";
@@ -124,6 +125,8 @@ const el = {
   modeBarcode: $<HTMLButtonElement>("mode-barcode"),
   modeText: $<HTMLButtonElement>("mode-text"),
   modeRead: $<HTMLButtonElement>("mode-read"),
+  modeSwitch: $("mode-switch"),
+  readBack: $<HTMLButtonElement>("read-back"),
   readShutter: $<HTMLButtonElement>("read-shutter"),
   readShutterLabel: $("read-shutter-label"),
   readProcessing: $<HTMLDialogElement>("read-processing"),
@@ -153,6 +156,14 @@ const el = {
   readCopyStatus: $("read-copy-status"),
   readCopyFallback: $<HTMLTextAreaElement>("read-copy-fallback"),
   readDone: $<HTMLButtonElement>("read-done"),
+  readResultLive: $("read-result-live"),
+  readAddMore: $<HTMLButtonElement>("read-add-more"),
+  readRetakePart: $<HTMLButtonElement>("read-retake-part"),
+  readActions: $("read-actions"),
+  readConfirm: $("read-confirm"),
+  readConfirmText: $("read-confirm-text"),
+  readKeep: $<HTMLButtonElement>("read-keep"),
+  readDiscard: $<HTMLButtonElement>("read-discard"),
   resultPattern: $("result-pattern"),
   patterns: $<HTMLDialogElement>("patterns"),
   patternsLive: $("patterns-live"),
@@ -252,6 +263,21 @@ try {
 let readToken = 0;
 let readStill: HTMLCanvasElement | null = null;
 let readDocument: ReadDocument | null = null;
+// The read being built: one entry per photo, with its line texts for the
+// next part's join. Not saved anywhere until T14 adds Save.
+let readParts: ReadPart[] = [];
+let readPartLines: string[][] = [];
+// The camera is taking the next part of readParts (Add more or Retake part n).
+let addingPart = false;
+const READ_HINT_INTERVAL_MS = 300;
+const READ_HINT_ANNOUNCE_MS = 4000;
+const READ_HINT_WIDTH = 320;
+let readHintTimer = 0;
+let readHintLast: FrameHint | null = null;
+let readHintAnnounced = "";
+let readHintAnnouncedAt = 0;
+const hintCanvas = document.createElement("canvas");
+const hintContext = hintCanvas.getContext("2d", { alpha: false, willReadFrequently: true });
 let speechTargets: HTMLElement[] = [];
 let speechState: SpeechState = "idle";
 let currentSpeechIndex = 0;
@@ -299,6 +325,8 @@ function announce(text: string): void {
   // status region.
   const target = el.result.open
     ? el.resultLive
+    : el.readResult.open
+    ? el.readResultLive
     : el.chooser.open
       ? el.chooserLive
       : el.history.open
@@ -307,7 +335,7 @@ function announce(text: string): void {
         ? el.patternsLive
         : el.live;
   // Clearing first makes a repeated message count as a change.
-  for (const region of [el.live, el.resultLive, el.chooserLive, el.historyLive, el.patternsLive]) region.textContent = "";
+  for (const region of [el.live, el.resultLive, el.readResultLive, el.chooserLive, el.historyLive, el.patternsLive]) region.textContent = "";
   window.clearTimeout(liveTimer);
   liveTimer = window.setTimeout(() => {
     target.textContent = text;
@@ -510,7 +538,7 @@ function showCameraView(): void {
   updateCameraControls();
   if (!el.result.open && !el.chooser.open && !el.history.open && !el.patterns.open && !readSheetOpen()) {
     if (mode === "text") setPill(textIdlePill());
-    else if (mode === "read") setPill(ocrState === "loading" ? loadText() : S.READ_PILL_READY);
+    else if (mode === "read") setPill(ocrState === "loading" ? loadText() : readIdlePill());
     else setPill(detector ? barcodePill() : S.PILL_LOADING);
     // A visible control takes focus so keyboard users can see it; the live
     // region gives screen reader users the camera context.
@@ -535,6 +563,8 @@ function setControlLabel(button: HTMLButtonElement, text: string): void {
 
 function setPill(text: string): void {
   window.clearTimeout(pillTimer);
+  // Zero means no flashed status is waiting to be restored.
+  pillTimer = 0;
   el.pill.textContent = el.history.open || el.patterns.open ? "" : scanPauseTimer ? S.PILL_GET_READY : text;
 }
 
@@ -580,7 +610,8 @@ function resumeScanning(pause = false): void {
   if (mode === "read") {
     showLiveVideo();
     if (ocrState === "idle") ensureOcr();
-    setPill(ocrState === "loading" ? loadText() : S.READ_PILL_READY);
+    setPill(ocrState === "loading" ? loadText() : readIdlePill());
+    startReadHints();
     return;
   }
   if (mode === "text") {
@@ -681,6 +712,7 @@ function startLoop(): void {
 
 function stopLoop(): void {
   loopToken++;
+  stopReadHints();
   window.clearTimeout(hintTimer);
   window.clearTimeout(scanPauseTimer);
   scanPauseTimer = 0;
@@ -1362,6 +1394,9 @@ function setMode(next: Mode): void {
   readToken++;
   readStill = null;
   ocrBusy = false;
+  readParts = [];
+  readPartLines = [];
+  addingPart = false;
   mode = next;
   try { localStorage.setItem("scan-mode-v1", next); } catch { /* Mode remains usable. */ }
   stopLoop();
@@ -1404,6 +1439,7 @@ function renderMode(): void {
   el.ctrlType.setAttribute("aria-label", S.TYPE_ARIA[codeType]);
   el.ctrlType.toggleAttribute("data-locked", codeType !== "all");
   renderTextChrome();
+  renderReadChrome();
   updateGuideBand();
 }
 
@@ -1504,7 +1540,7 @@ function ensureOcr(): void {
       () => {
         ocrState = "ready";
         renderTextChrome();
-        if (mode === "read") { setPill(S.READ_PILL_READY); return; }
+        if (mode === "read") { setPill(readIdlePill()); return; }
         if (mode !== "text") return;
         setPill(textIdlePill());
         if (activePattern) announce(S.LIVE_TEXT_READY(patternTarget(activePattern)));
@@ -1676,6 +1712,83 @@ el.modeBarcode.addEventListener("click", () => setMode("barcode"));
 el.modeText.addEventListener("click", () => setMode("text"));
 el.modeRead.addEventListener("click", () => setMode("read"));
 
+function readPartNumber(): number {
+  return addingPart ? readParts.length + 1 : 0;
+}
+
+function readIdlePill(): string {
+  const part = readPartNumber();
+  return part ? S.READ_PILL_PART(part) : S.READ_PILL_READY;
+}
+
+function readShutterText(): string {
+  const part = readPartNumber();
+  return part ? S.READ_SHUTTER_PART(part) : S.READ_SHUTTER;
+}
+
+// Camera chrome for Add more: Back to text stands in for the mode switch,
+// because switching mode mid-read would orphan the parts.
+function renderReadChrome(): void {
+  const part = mode === "read" ? readPartNumber() : 0;
+  el.modeSwitch.hidden = part > 0;
+  el.readBack.hidden = part === 0;
+  if (!ocrBusy) el.readShutterLabel.textContent = readShutterText();
+  el.readShutter.setAttribute("aria-label", part ? S.READ_SHUTTER_PART(part) : S.READ_SHUTTER_ARIA);
+}
+
+function readHintPill(hint: FrameHint): string {
+  if (hint === "blur") return S.READ_PILL_STEADY;
+  if (hint === "glare") return camera.torchOn ? S.READ_PILL_GLARE_LIGHT : S.READ_PILL_GLARE;
+  if (hint === "dark") return camera.torchSupported && !camera.torchOn ? S.READ_PILL_DARK : S.READ_PILL_DARK_NO_LIGHT;
+  return readIdlePill();
+}
+
+function startReadHints(): void {
+  if (readHintTimer) return;
+  readHintLast = null;
+  readHintTimer = window.setInterval(sampleReadHint, READ_HINT_INTERVAL_MS);
+}
+
+function stopReadHints(): void {
+  window.clearInterval(readHintTimer);
+  readHintTimer = 0;
+}
+
+// Judges a small copy of the guide area, without OCR. Hints are advice only:
+// the shutter stays enabled whatever they say.
+function sampleReadHint(): void {
+  const video = el.video;
+  if (mode !== "read" || !camera.active || el.camera.hidden || video.hidden || video.paused || video.readyState < 2) {
+    if (mode !== "read" || !camera.active) stopReadHints();
+    return;
+  }
+  if (ocrBusy || ocrState !== "ready" || scanPauseTimer || pillTimer || readSheetOpen() || el.history.open || el.patterns.open || !hintContext) return;
+  const crop = guideCrop(video.videoWidth, video.videoHeight);
+  if (!crop) return;
+  const scale = Math.min(1, READ_HINT_WIDTH / Math.max(crop.width, crop.height));
+  const width = Math.max(3, Math.round(crop.width * scale));
+  const height = Math.max(3, Math.round(crop.height * scale));
+  hintCanvas.width = width;
+  hintCanvas.height = height;
+  hintContext.drawImage(video, crop.x, crop.y, crop.width, crop.height, 0, 0, width, height);
+  const hint = assessFrame(hintContext.getImageData(0, 0, width, height).data, width, height);
+  // A hint must hold for two samples before the pill changes, so a single
+  // shaky frame does not flicker the text.
+  const previous = readHintLast;
+  readHintLast = hint;
+  if (hint !== previous) return;
+  const text = readHintPill(hint);
+  if (el.pill.textContent !== text) setPill(text);
+  // Spoken at most every 4 s, and only when the text differs from the last
+  // one spoken, so screen reader users are not flooded.
+  const now = performance.now();
+  if (text !== readHintAnnounced && now - readHintAnnouncedAt >= READ_HINT_ANNOUNCE_MS) {
+    readHintAnnounced = text;
+    readHintAnnouncedAt = now;
+    announce(text);
+  }
+}
+
 function readStage(label: string, percent: number): void {
   el.readStage.textContent = label;
   el.readProgress.value = percent;
@@ -1728,7 +1841,16 @@ function appendSpeechSentences(target: HTMLElement, value: string, words: readon
 function renderReadDocument(readDoc: ReadDocument): void {
   el.readResultText.replaceChildren();
   speechTargets = [];
+  // With parts, each starts with an h2 label and detected headings drop to h3.
+  const labelled = readDoc.parts.length > 1;
   for (const part of readDoc.parts) {
+    if (labelled) {
+      const label = document.createElement("h2");
+      label.className = "reader-part";
+      label.tabIndex = -1;
+      label.textContent = S.READ_PART(part.number);
+      el.readResultText.append(label);
+    }
     for (const block of part.blocks) {
       if (block.kind === "steps") {
         const list = document.createElement("ol");
@@ -1752,7 +1874,7 @@ function renderReadDocument(readDoc: ReadDocument): void {
         speechTargets.push(note);
         el.readResultText.append(note);
       } else {
-        const element = document.createElement(block.kind === "heading" ? "h2" : "p");
+        const element = document.createElement(block.kind === "heading" ? labelled ? "h3" : "h2" : "p");
         appendSpeechSentences(element, block.text, block.words);
         el.readResultText.append(element);
       }
@@ -1847,22 +1969,29 @@ async function processRead(still: HTMLCanvasElement, token: number): Promise<voi
   try {
     const blocks = await reader.readPage(still);
     if (token !== readToken || mode !== "read") return;
-    const part = structurePage(blocks);
-    const document = buildReadDocument([part]);
-    const text = readText(document);
-    if (!text.trim()) { readFailure(S.READ_FAIL_NONE, false); return; }
+    const gate = assessRead(blocks);
+    if (gate !== "ok") {
+      readFailure(gate === "none" ? S.READ_FAIL_NONE : gate === "small" ? S.READ_FAIL_SMALL : S.READ_FAIL_UNCLEAR, false);
+      return;
+    }
+    if (!addingPart) {
+      readParts = [];
+      readPartLines = [];
+    }
+    const number = readParts.length + 1;
+    readParts = [...readParts, structurePage(blocks, number, readPartLines.at(-1))];
+    readPartLines = [...readPartLines, pageLines(blocks)];
+    addingPart = false;
+    renderReadChrome();
     readStage(S.READ_STAGE_PERCENT(100), 100);
     el.readProcessing.close();
-    readDocument = document;
-    renderReadDocument(document);
-    el.readSpeechStatus.textContent = "";
-    updateReadSize();
-    el.readCopyStatus.textContent = "";
-    el.readCopyFallback.hidden = true;
-    camera.stop();
-    el.camera.hidden = true;
-    el.readResult.showModal();
-    el.readResultTitle.focus();
+    openReader();
+    if (number > 1) {
+      const label = [...el.readResultText.querySelectorAll<HTMLElement>(".reader-part")].at(-1);
+      label?.scrollIntoView({ block: "start" });
+      label?.focus();
+      announce(S.READ_PART_ADDED(number));
+    }
   } catch {
     if (token === readToken && mode === "read") readFailure(S.READ_FAIL_ERROR, true);
   } finally {
@@ -1871,6 +2000,39 @@ async function processRead(still: HTMLCanvasElement, token: number): Promise<voi
       el.readShutter.disabled = false;
     }
   }
+}
+
+// Shows readParts in the reader with the camera stopped behind it.
+function openReader(): void {
+  readDocument = buildReadDocument(readParts);
+  renderReadDocument(readDocument);
+  el.readSpeechStatus.textContent = "";
+  updateReadSize();
+  el.readCopyStatus.textContent = "";
+  el.readCopyFallback.hidden = true;
+  el.readConfirm.hidden = true;
+  el.readActions.hidden = false;
+  el.readRetakePart.textContent = readParts.length > 1 ? S.READ_RETAKE_PART(readParts.length) : S.READ_RETAKE;
+  stopReadHints();
+  camera.stop();
+  el.camera.hidden = true;
+  el.readResult.showModal();
+  el.readResultTitle.focus();
+}
+
+// Leaves the reader for the camera. Speech stops first, then the camera
+// restarts with focus on the shutter.
+function readerToCamera(): void {
+  if (speechState === "speaking" || speechState === "paused") announce(S.READ_STOPPED);
+  speech?.stop();
+  readStill = null;
+  readDocument = null;
+  el.readResult.close();
+  renderReadChrome();
+  showLiveVideo();
+  void startCamera().then(() => {
+    if (mode === "read" && !el.camera.hidden && !el.readShutter.hidden) el.readShutter.focus();
+  });
 }
 
 async function takeReadPhoto(): Promise<void> {
@@ -1927,7 +2089,7 @@ async function takeReadPhoto(): Promise<void> {
     if (token === readToken) {
       ocrBusy = false;
       el.readShutter.disabled = false;
-      el.readShutterLabel.textContent = S.READ_SHUTTER;
+      el.readShutterLabel.textContent = readShutterText();
     }
   }
 }
@@ -1939,7 +2101,7 @@ el.readCancel.addEventListener("click", () => {
   ocrBusy = false;
   el.readShutter.disabled = false;
   el.readProcessing.close();
-  el.readShutterLabel.textContent = S.READ_SHUTTER;
+  el.readShutterLabel.textContent = readShutterText();
   returnToLiveCamera();
   el.readShutter.focus();
 });
@@ -1962,13 +2124,43 @@ el.readRetake.addEventListener("click", () => {
 // the frozen frame and the old still are dropped.
 el.readFailure.addEventListener("cancel", (event) => { event.preventDefault(); el.readRetake.click(); });
 el.readDone.addEventListener("click", () => {
-  if (speechState === "speaking" || speechState === "paused") announce(S.READ_STOPPED);
-  speech?.stop();
-  readStill = null;
-  readDocument = null;
-  el.readResult.close();
-  showLiveVideo();
-  void startCamera();
+  // Until Save exists (T14), a read of 2 or more parts is always unsaved.
+  if (readParts.length >= 2) {
+    el.readConfirmText.textContent = S.READ_CONFIRM_CLOSE;
+    el.readActions.hidden = true;
+    el.readConfirm.hidden = false;
+    el.readKeep.focus();
+    announce(S.READ_CONFIRM_CLOSE);
+    return;
+  }
+  el.readDiscard.click();
+});
+el.readDiscard.addEventListener("click", () => {
+  readParts = [];
+  readPartLines = [];
+  addingPart = false;
+  readerToCamera();
+});
+el.readKeep.addEventListener("click", () => {
+  el.readConfirm.hidden = true;
+  el.readActions.hidden = false;
+  el.readDone.focus();
+});
+el.readAddMore.addEventListener("click", () => {
+  addingPart = true;
+  readerToCamera();
+});
+el.readRetakePart.addEventListener("click", () => {
+  readParts = readParts.slice(0, -1);
+  readPartLines = readPartLines.slice(0, -1);
+  addingPart = readParts.length > 0;
+  readerToCamera();
+});
+el.readBack.addEventListener("click", () => {
+  if (ocrBusy || !readParts.length) return;
+  addingPart = false;
+  renderReadChrome();
+  openReader();
 });
 el.readSmaller.addEventListener("click", () => changeReadSize(-1));
 el.readLarger.addEventListener("click", () => changeReadSize(1));
@@ -1984,7 +2176,11 @@ el.readCopy.addEventListener("click", async () => {
     selectForManualCopy(el.readCopyFallback);
   }
 });
-el.readResult.addEventListener("cancel", (event) => { event.preventDefault(); el.readDone.click(); });
+// Escape never discards: with the confirmation showing it keeps reading.
+el.readResult.addEventListener("cancel", (event) => {
+  event.preventDefault();
+  (el.readConfirm.hidden ? el.readDone : el.readKeep).click();
+});
 el.readResult.addEventListener("close", () => speech?.stop());
 el.ctrlPattern.addEventListener("click", () => openPatterns(el.ctrlPattern));
 el.btnOcrRetry.addEventListener("click", () => {
@@ -2322,6 +2518,10 @@ function fillStaticText(): void {
   el.modeRead.setAttribute("aria-label", S.MODE_READ_ARIA);
   el.readShutterLabel.textContent = S.READ_SHUTTER;
   el.readShutter.setAttribute("aria-label", S.READ_SHUTTER_ARIA);
+  el.readBack.textContent = S.READ_BACK_TO_TEXT;
+  el.readAddMore.textContent = S.READ_ADD_MORE;
+  el.readKeep.textContent = S.READ_KEEP_READING;
+  el.readDiscard.textContent = S.READ_DISCARD;
   el.readNote.textContent = S.READ_STAGE_NOTE;
   el.readCancel.textContent = S.READ_CANCEL;
   el.readFailureTitle.textContent = S.READ_FAIL_TITLE;

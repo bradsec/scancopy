@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildReadDocument, structurePage, type OcrBlock, type ReadWord } from "../src/read-structure.ts";
+import { buildReadDocument, pageLines, structurePage, type OcrBlock, type ReadWord } from "../src/read-structure.ts";
 
 const box = (x0: number, y0: number, x1 = x0 + 20, y1 = y0 + 10) => ({ x0, y0, x1, y1 });
 const line = (text: string, y: number, confidence = 90, x = 0) => ({
@@ -50,4 +50,25 @@ test("document counts the words marked unclear across blocks and steps", () => {
   const document = buildReadDocument([part, { number: 2, blocks: [steps] }]);
   assert.equal(document.unclearWords, 4);
   assert.deepEqual(Object.keys(document).sort(), ["parts", "unclearWords"]);
+});
+
+const texts = (blocks: OcrBlock[]) => structurePage(blocks, 2, ["Old one", "A", "B", "C", "D", "E"]).blocks.map((b) => b.text);
+
+test("a new part drops leading lines that repeat the previous part's last five", () => {
+  const part = structurePage([block(line("D", 0), line("E", 30), line("Fresh text here.", 60))], 2, ["Old one", "A", "B", "C", "D", "E"]);
+  assert.equal(part.number, 2);
+  assert.deepEqual(part.blocks.map((b) => b.text), ["Fresh text here."]);
+});
+
+test("only the join is trimmed: exact repeats later in the part and older lines stay", () => {
+  assert.deepEqual(texts([block(line("Old one", 0), line("New", 30), line("A", 60))]), ["Old one", "New", "A"]);
+  assert.deepEqual(texts([block(line("d", 0), line("New", 30))]), ["d", "New"]);
+});
+
+test("a part that only repeats the previous tail is kept whole", () => {
+  assert.deepEqual(texts([block(line("D", 0), line("E", 30))]), ["D", "E"]);
+});
+
+test("page lines follow reading order and skip blank lines", () => {
+  assert.deepEqual(pageLines([block(line("First", 0), line(" ", 30), line("Second", 60))]), ["First", "Second"]);
 });

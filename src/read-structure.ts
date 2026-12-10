@@ -23,16 +23,33 @@ const lineText = (line: OcrLine): string => line.words.map((word) => word.text).
 const join = (left: string, right: string): string => /-$/u.test(left) && /^[a-z]/u.test(right)
   ? left.slice(0, -1) + right : `${left} ${right}`.trim();
 
-export function structurePage(blocks: readonly OcrBlock[]): ReadPart {
+function orderedLines(blocks: readonly OcrBlock[]): OcrLine[] {
   const ordered = [...blocks];
   const hasColumns = ordered.some((a) => ordered.some((b) => a !== b && a.bbox.x1 < b.bbox.x0 && a.bbox.y0 <= b.bbox.y1 && b.bbox.y0 <= a.bbox.y1));
   if (hasColumns) ordered.sort((a, b) => a.bbox.x0 - b.bbox.x0 || a.bbox.y0 - b.bbox.y0);
-  const lines = ordered.flatMap((block) => block.paragraphs.flatMap((paragraph) => paragraph.lines));
+  return ordered.flatMap((block) => block.paragraphs.flatMap((paragraph) => paragraph.lines));
+}
+
+// Line texts in reading order, for matching the next part's join.
+export function pageLines(blocks: readonly OcrBlock[]): string[] {
+  return orderedLines(blocks).map(lineText).filter(Boolean);
+}
+
+// previousLines are the prior part's pageLines. Leading lines that exactly
+// match one of its last five are the overlap of two photos and are dropped;
+// nothing is fuzzy-matched. A photo that only repeats that tail is kept whole
+// rather than becoming an empty part.
+export function structurePage(blocks: readonly OcrBlock[], number = 1, previousLines: readonly string[] = []): ReadPart {
+  const lines = orderedLines(blocks);
+  const tail = new Set(previousLines.slice(-5));
+  let start = 0;
+  while (start < lines.length && (!lineText(lines[start]) || tail.has(lineText(lines[start])))) start++;
+  if (lines.slice(start).every((line) => !lineText(line))) start = 0;
   const result: ReadBlock[] = [];
   const heights = lines.map((line) => line.bbox.y1 - line.bbox.y0).sort((a, b) => a - b);
   const medianHeight = heights[Math.floor(heights.length / 2)] ?? 0;
   let previousLine: OcrLine | null = null;
-  for (let i = 0; i < lines.length; i++) {
+  for (let i = start; i < lines.length; i++) {
     const line = lines[i];
     const text = lineText(line);
     if (!text) continue;
@@ -69,5 +86,5 @@ export function structurePage(blocks: readonly OcrBlock[]): ReadPart {
     }
     previousLine = line;
   }
-  return { number: 1, blocks: result };
+  return { number, blocks: result };
 }
