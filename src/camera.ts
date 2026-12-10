@@ -23,14 +23,24 @@ function classify(error: unknown): CameraErrorKind {
   }
 }
 
-// torch is not in the TypeScript DOM lib yet.
-type TorchCapabilities = MediaTrackCapabilities & { torch?: boolean };
-type TorchConstraintSet = MediaTrackConstraintSet & { torch?: boolean };
+// torch and zoom are not in the TypeScript DOM lib yet.
+type CameraCapabilities = MediaTrackCapabilities & {
+  torch?: boolean;
+  zoom?: { min: number; max: number };
+};
+type CameraConstraintSet = MediaTrackConstraintSet & { torch?: boolean; zoom?: number };
+type CameraSettings = MediaTrackSettings & { zoom?: number };
+
+export type ZoomRange = { min: number; max: number };
 
 export class Camera {
   #video: HTMLVideoElement;
   #stream: MediaStream | null = null;
   #torchOn = false;
+  // Last zoom applied to this stream; null until the first pinch.
+  #zoom: number | null = null;
+  #zoomNext: number | null = null;
+  #zoomBusy = false;
   // Bumped by every start() and stop(). A start whose stream arrives after a
   // newer start or a stop is stale: its stream is stopped, never kept.
   #generation = 0;
@@ -88,21 +98,66 @@ export class Camera {
     this.#stream?.getTracks().forEach((track) => track.stop());
     this.#stream = null;
     this.#torchOn = false;
+    this.#zoom = null;
+    this.#zoomNext = null;
     this.#video.srcObject = null;
   }
 
   get torchSupported(): boolean {
     const track = this.#track;
     if (!track || typeof track.getCapabilities !== "function") return false;
-    return (track.getCapabilities() as TorchCapabilities).torch === true;
+    return (track.getCapabilities() as CameraCapabilities).torch === true;
   }
 
   async setTorch(on: boolean): Promise<void> {
+    await this.#apply(on, this.#zoom);
+    this.#torchOn = on;
+  }
+
+  // The camera's own zoom range, or null when the track offers none.
+  get zoomRange(): ZoomRange | null {
+    const track = this.#track;
+    if (!track || typeof track.getCapabilities !== "function") return null;
+    const zoom = (track.getCapabilities() as CameraCapabilities).zoom;
+    return zoom && zoom.max > zoom.min ? { min: zoom.min, max: zoom.max } : null;
+  }
+
+  get zoomLevel(): number {
+    return this.#zoom ?? (this.#track?.getSettings() as CameraSettings | undefined)?.zoom ?? 1;
+  }
+
+  // Pinch moves fire faster than applyConstraints settles: keep one call in
+  // flight and apply only the latest level after it.
+  setZoom(level: number): void {
+    this.#zoomNext = level;
+    if (!this.#zoomBusy) void this.#drainZoom();
+  }
+
+  async #drainZoom(): Promise<void> {
+    this.#zoomBusy = true;
+    while (this.#zoomNext !== null) {
+      const level = this.#zoomNext;
+      const generation = this.#generation;
+      this.#zoomNext = null;
+      try {
+        await this.#apply(this.#torchOn, level);
+        if (generation === this.#generation) this.#zoom = level;
+      } catch (error) {
+        console.warn("Camera zoom failed", error);
+      }
+    }
+    this.#zoomBusy = false;
+  }
+
+  // applyConstraints replaces the previous set, so torch and zoom go together.
+  // An advanced set is all or nothing: leave out what was never changed.
+  async #apply(torch: boolean, zoom: number | null): Promise<void> {
     const track = this.#track;
     if (!track) throw new Error("No active camera");
-    const set: TorchConstraintSet = { torch: on };
+    const set: CameraConstraintSet = {};
+    if (torch || this.#torchOn) set.torch = torch;
+    if (zoom !== null) set.zoom = zoom;
     await track.applyConstraints({ advanced: [set] });
-    this.#torchOn = on;
   }
 
 }

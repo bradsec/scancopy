@@ -367,6 +367,8 @@ async function startCamera(
     return;
   }
 
+  // A new stream starts at the camera's default zoom; match it.
+  setDigitalZoom(1);
   showCameraView();
   if (pause) resumeScanning(true);
 
@@ -751,6 +753,53 @@ el.ctrlLight.addEventListener("click", async () => {
   }
   updateCameraControls();
 });
+
+// Pinch zoom uses the camera's own zoom when the track offers it. Otherwise
+// it scales the video and the frozen frame together: guideCrop and the
+// outlines measure the video's on-screen box, so they follow the scale.
+const DIGITAL_ZOOM_MAX = 4;
+let digitalZoom = 1;
+const pinchPoints = new Map<number, { x: number; y: number }>();
+let pinchStart: { distance: number; zoom: number } | null = null;
+
+function pinchDistance(): number {
+  const [a, b] = [...pinchPoints.values()];
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+function setDigitalZoom(level: number): void {
+  digitalZoom = level;
+  el.camera.style.setProperty("--zoom", String(level));
+}
+
+el.camera.addEventListener("pointerdown", (event) => {
+  if (event.pointerType !== "touch") return;
+  pinchPoints.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  if (pinchPoints.size !== 2) return;
+  const distance = pinchDistance();
+  if (!distance) return;
+  pinchStart = { distance, zoom: camera.zoomRange ? camera.zoomLevel : digitalZoom };
+});
+
+el.camera.addEventListener("pointermove", (event) => {
+  if (!pinchPoints.has(event.pointerId)) return;
+  pinchPoints.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  if (!pinchStart || pinchPoints.size !== 2) return;
+  const level = (pinchStart.zoom * pinchDistance()) / pinchStart.distance;
+  const range = camera.zoomRange;
+  if (range) camera.setZoom(Math.min(range.max, Math.max(range.min, level)));
+  else setDigitalZoom(Math.min(DIGITAL_ZOOM_MAX, Math.max(1, level)));
+});
+
+for (const type of ["pointerup", "pointercancel"] as const) {
+  el.camera.addEventListener(type, (event) => {
+    pinchPoints.delete(event.pointerId);
+    if (pinchPoints.size < 2) pinchStart = null;
+  });
+}
+
+// Safari's own pinch gesture would zoom the whole page instead.
+el.camera.addEventListener("gesturestart", (event) => event.preventDefault());
 
 el.ctrlHistory.addEventListener("click", () => openHistory("camera"));
 el.ctrlArea.addEventListener("click", () => {

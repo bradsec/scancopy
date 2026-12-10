@@ -15,6 +15,7 @@ Tap Start camera, point at a code, and the app copies the value to the clipboard
 - **History**: the last 50 scans on this device. Tap a row to copy it again, or use Clear all.
 - **Area**: cycles the scan guide height through 1/1, 2/3, 1/2, and 1/4 of its width. Each mode remembers its own size. Use a small area to pick one code out of a tightly packed list.
 - **Pattern** (Text mode): choose what text to look for.
+- **Pinch**: zoom the camera. Uses the camera's own zoom when the browser offers it, otherwise a digital zoom up to 4x. The page itself does not zoom.
 
 After Scan again, a mode or Area change, or closing a panel, detection pauses for 1.5 seconds ("Get ready") so you can re-aim. Scan again also ignores the code you just scanned for 2 seconds.
 

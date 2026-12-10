@@ -326,6 +326,8 @@ html:not(.keyboard-input) :focus-visible {
   overflow: clip;
   background: #000;
   color: #fff;
+  /* Pinches zoom the camera (main.ts), not the page. */
+  touch-action: none;
 }
 
 .stage,
@@ -345,8 +347,13 @@ html:not(.keyboard-input) :focus-visible {
   top: 50%;
   width: var(--video-width, 100%);
   height: var(--video-height, 100%);
-  transform: translate(-50%, -50%);
+  transform: translate(-50%, -50%) scale(var(--zoom, 1));
   object-fit: cover;
+}
+
+/* Digital zoom: the frozen frame scales with the video it replaces. */
+#frame {
+  transform: scale(var(--zoom, 1));
 }
 
 .viewfinder {
