@@ -21,6 +21,8 @@ const FORMAT_NAMES: Record<string, string> = {
   pdf417: "PDF417",
   aztec: "Aztec",
   text: "Text",
+  nfc_text: "NFC text",
+  nfc_url: "NFC link",
 };
 
 export function formatName(format: string): string {
@@ -244,6 +246,24 @@ export const S = {
   LIVE_TEXT_STATUS_NOT_COPIED: "Not copied. Use the Copy button.",
   LIVE_TEXT_MATCH_LONG: (length: number, copyStatus: string, pattern: string) =>
     `Text scanned, ${length} characters. ${copyStatus} Pattern: ${pattern}.`,
+
+  // NFC mode, from docs/superpowers/specs/2026-12-11-nfc-mode-design.md.
+  MODE_NFC: "NFC",
+  MODE_NFC_ARIA: "NFC mode",
+  NFC_RETRY: "Try again",
+  NFC_CHOOSER_TITLE: (count: number) => `${count} records found`,
+  NFC_STATUS: {
+    starting: "Starting NFC",
+    scanning: "Hold phone to tag",
+    denied: "NFC access is off. Allow NFC for this site in your browser settings, then tap Try again.",
+    off: "NFC is off. Turn it on in your phone settings, then tap Try again.",
+    "no-nfc": "This phone can't read NFC tags.",
+    failed: "NFC didn't start. Tap Try again.",
+    empty: "This tag is empty.",
+    unsupported: "This tag has no text or link to copy.",
+    "too-large": "This tag holds too much text to copy.",
+    "read-failed": "Couldn't read the tag. Hold it still and try again.",
+  },
 } as const;
 
 export type MessageKind =

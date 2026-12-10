@@ -7,6 +7,8 @@ import { codesInArea, coverTransform, placeMarkers, visibleMediaArea, type Box, 
 import { CODE_TYPE_KEY, formatsFor, nextCodeType, readCodeType, type CodeType } from "./code-type.ts";
 import { nextScanArea, readScanAreas, SCAN_AREA_KEY, type ScanAreas } from "./scan-area.ts";
 import { ScanHistory, formatScanTime } from "./history.ts";
+import { NfcSession, nfcSupported } from "./nfc.ts";
+import { readRecords, type NfcRecord } from "./nfc-records.ts";
 import { TextReader } from "./ocr.ts";
 import { PatternStore } from "./pattern-store.ts";
 import { matchCustomPattern } from "./pattern-matcher.ts";
@@ -118,6 +120,10 @@ const el = {
   btnOcrRetry: $<HTMLButtonElement>("btn-ocr-retry"),
   modeBarcode: $<HTMLButtonElement>("mode-barcode"),
   modeText: $<HTMLButtonElement>("mode-text"),
+  modeNfc: $<HTMLButtonElement>("mode-nfc"),
+  nfcPanel: $("nfc-panel"),
+  nfcText: $("nfc-text"),
+  btnNfcRetry: $<HTMLButtonElement>("btn-nfc-retry"),
   resultPattern: $("result-pattern"),
   patterns: $<HTMLDialogElement>("patterns"),
   patternsLive: $("patterns-live"),
@@ -200,13 +206,25 @@ let current: { value: string; format: string; pattern?: string; listed?: string[
 // listed code is ignored, so a pick or dismissal does not reopen it at once.
 let ignoredValues: string[] = [];
 let ignoreUntil = 0;
-// Codes the open chooser lists, in frame (video pixel) coordinates.
+// Codes the open chooser lists, in frame (video pixel) coordinates. Empty
+// for NFC records, which have no place in a frame.
 let chooserCodes: Detection[] = [];
+// Every value the open chooser lists.
+let chooserValues: string[] = [];
 
 type CopyState = "copied" | "not-copied" | "failed";
 
+// A read code or tag record.
+type Scan = { rawValue: string; format: string };
+
+type Mode = keyof ScanAreas | "nfc";
+
+// NFC mode state.
+type NfcState = keyof typeof S.NFC_STATUS;
+const nfc = new NfcSession();
+let nfcScanning = false;
+
 // Text mode state.
-type Mode = "barcode" | "text";
 type OcrState = "idle" | "loading" | "ready" | "failed";
 type FormKind = PatternInput["kind"];
 let mode: Mode = "barcode";
@@ -389,7 +407,7 @@ el.messageHistory.addEventListener("click", () => openHistory("message"));
 async function startCamera(
   { resuming = false, pause = resuming }: { resuming?: boolean; pause?: boolean } = {},
 ): Promise<void> {
-  if (starting) return;
+  if (starting || inNfcMode()) return;
   starting = true;
   if (!el.message.hidden) setPrimaryBusy(true);
   const ready = loadDetector();
@@ -410,8 +428,10 @@ async function startCamera(
     // handler's restart was skipped while this start was pending.
     if (document.hidden) {
       resumeOnReturn = true;
-    } else if (!resumePending() && !el.message.hidden) {
-      setPrimaryBusy(false);
+    } else if (!resumePending()) {
+      if (!el.message.hidden) setPrimaryBusy(false);
+      // Leaving NFC mode while this start was pending could not start another.
+      else resumeScanning(true);
     }
     return;
   }
@@ -433,6 +453,7 @@ async function startCamera(
   try {
     await ready;
   } catch {
+    if (inNfcMode()) return;
     camera.stop();
     showMessage("no-scanner");
     return;
@@ -495,6 +516,11 @@ function flashPill(text: string): void {
 // Starts or restarts live scanning if nothing covers the camera.
 function resumeScanning(pause = false): void {
   if (el.camera.hidden || el.result.open || el.chooser.open || el.history.open || el.patterns.open) return;
+  if (mode === "nfc") {
+    // One scan runs for the whole mode; only its prompt needs restoring.
+    if (nfcScanning) setNfcState("scanning");
+    return;
+  }
   if (document.hidden) {
     if (pause) resumeOnReturn = true;
     return;
@@ -740,10 +766,10 @@ async function onDetected(detection: Detection): Promise<void> {
   await recordResult(detection, copyText(detection.rawValue));
 }
 
-async function recordResult(detection: Detection, copy: Promise<boolean>, listed?: string[]): Promise<void> {
-  const value = detection.rawValue;
-  current = { value, format: formatName(detection.format), listed };
-  scans.add(value, detection.format);
+async function recordResult(scan: Scan, copy: Promise<boolean>, listed?: string[]): Promise<void> {
+  const value = scan.rawValue;
+  current = { value, format: formatName(scan.format), listed };
+  scans.add(value, scan.format);
   updateHistoryEntryPoints();
   showResult(await copy);
 }
@@ -754,15 +780,20 @@ async function recordResult(detection: Detection, copy: Promise<boolean>, listed
 function openChooser(codes: Detection[]): void {
   freezeFrame();
   chooserCodes = codes;
-  el.chooserTitle.textContent = S.CHOOSER_TITLE(codes.length);
-  const rows = codes.map((code, i) => {
+  showChooser(S.CHOOSER_TITLE(codes.length), codes, pickCode);
+}
+
+function showChooser<T extends Scan>(title: string, entries: readonly T[], pick: (entry: T) => void): void {
+  chooserValues = entries.map((entry) => entry.rawValue);
+  el.chooserTitle.textContent = title;
+  const rows = entries.map((entry, i) => {
     const n = i + 1;
-    const format = formatName(code.format);
+    const format = formatName(entry.format);
     const item = document.createElement("li");
     const button = document.createElement("button");
     button.type = "button";
     button.className = "row chooser-row";
-    button.setAttribute("aria-label", S.CHOOSER_ROW_ARIA(n, format, code.rawValue));
+    button.setAttribute("aria-label", S.CHOOSER_ROW_ARIA(n, format, entry.rawValue));
     const text = document.createElement("span");
     text.className = "chooser-row-text";
     const tag = document.createElement("span");
@@ -770,10 +801,10 @@ function openChooser(codes: Detection[]): void {
     tag.textContent = format;
     const value = document.createElement("span");
     value.className = "row-value";
-    value.textContent = code.rawValue;
+    value.textContent = entry.rawValue;
     text.append(tag, value);
     button.append(numberBadge(n), text);
-    button.addEventListener("click", () => pickCode(code));
+    button.addEventListener("click", () => pick(entry));
     item.append(button);
     return item;
   });
@@ -879,19 +910,25 @@ function setBox(node: HTMLElement, box: Box): void {
 }
 
 // Runs inside the tap so the clipboard write counts as a user gesture.
-function pickCode(code: Detection): void {
+function pickEntry(entry: Scan): void {
   if (!el.chooser.open || el.chooser.classList.contains("closing")) return;
-  const copy = copyText(code.rawValue);
-  const listed = chooserCodes.map((c) => c.rawValue);
+  const copy = copyText(entry.rawValue);
+  const listed = chooserValues;
   // No exit animation: the result sheet opens in the same frame.
   el.chooser.close();
   closeChooserContent();
+  void recordResult(entry, copy, listed);
+}
+
+function pickCode(code: Detection): void {
+  if (!el.chooser.open || el.chooser.classList.contains("closing")) return;
   drawOutline(code);
-  void recordResult(code, copy, listed);
+  pickEntry(code);
 }
 
 function closeChooserContent(): void {
   chooserCodes = [];
+  chooserValues = [];
   el.chooserMarkers.replaceChildren();
   el.chooserList.replaceChildren();
 }
@@ -899,13 +936,13 @@ function closeChooserContent(): void {
 async function dismissChooser(): Promise<void> {
   if (!el.chooser.open || el.chooser.classList.contains("closing")) return;
   unlockBeep();
-  const listed = chooserCodes.map((c) => c.rawValue);
+  const listed = chooserValues;
   await closeDialog(el.chooser);
   closeChooserContent();
   ignoredValues = listed;
   ignoreUntil = performance.now() + RESCAN_COOLDOWN_MS;
   // A user who dismissed a chooser is the one most likely to lock a type next.
-  el.ctrlType.focus();
+  (el.ctrlType.hidden ? el.ctrlHistory : el.ctrlType).focus();
   resumeScanning(true);
 }
 
@@ -1062,7 +1099,7 @@ function updateZoomControl(): void {
 }
 
 el.camera.addEventListener("pointerdown", (event) => {
-  if (event.pointerType !== "touch") return;
+  if (event.pointerType !== "touch" || mode === "nfc") return;
   pinchPoints.set(event.pointerId, { x: event.clientX, y: event.clientY });
   if (pinchPoints.size !== 2) return;
   const distance = pinchDistance();
@@ -1103,6 +1140,7 @@ el.ctrlType.addEventListener("click", () => {
   resumeScanning(true);
 });
 el.ctrlArea.addEventListener("click", () => {
+  if (mode === "nfc") return;
   scanAreas[mode] = nextScanArea(scanAreas[mode]);
   try {
     localStorage.setItem(SCAN_AREA_KEY, JSON.stringify(scanAreas));
@@ -1275,10 +1313,24 @@ window.addEventListener("popstate", () => {
 
 function setMode(next: Mode): void {
   if (mode === next) return;
+  if (mode === "nfc") {
+    nfc.stop();
+    nfcScanning = false;
+  }
   mode = next;
   stopLoop();
   candidate = null;
+  if (next === "nfc") {
+    camera.stop();
+    zoomLevel = zoomDefault = 1;
+    el.camera.style.setProperty("--zoom", "1");
+    updateCameraControls();
+  }
   renderMode();
+  if (next === "nfc") {
+    void startNfc();
+    return;
+  }
   if (next === "text") {
     if (ocrState === "idle") ensureOcr();
     if (!activePattern) {
@@ -1292,11 +1344,17 @@ function setMode(next: Mode): void {
 
 function renderMode(): void {
   el.camera.dataset.mode = mode;
-  const area = scanAreas[mode];
-  const [numerator, denominator] = area.split("/").map(Number);
-  el.viewfinder.style.setProperty("--vf-ratio", String(numerator / denominator));
-  el.ctrlArea.setAttribute("aria-label", S.CTRL_AREA_ARIA(area, S.AREA_NAMES[area]));
-  setControlLabel(el.ctrlArea, S.CTRL_AREA_LABEL(area));
+  el.ctrlArea.hidden = mode === "nfc";
+  if (mode !== "nfc") {
+    const area = scanAreas[mode];
+    const [numerator, denominator] = area.split("/").map(Number);
+    el.viewfinder.style.setProperty("--vf-ratio", String(numerator / denominator));
+    el.ctrlArea.setAttribute("aria-label", S.CTRL_AREA_ARIA(area, S.AREA_NAMES[area]));
+    setControlLabel(el.ctrlArea, S.CTRL_AREA_LABEL(area));
+  }
+  el.nfcPanel.hidden = mode !== "nfc";
+  el.btnNfcRetry.hidden = true;
+  el.modeNfc.setAttribute("aria-pressed", String(mode === "nfc"));
   el.modeBarcode.setAttribute("aria-pressed", String(mode === "barcode"));
   el.modeText.setAttribute("aria-pressed", String(mode === "text"));
   el.ctrlType.hidden = mode !== "barcode";
@@ -1312,7 +1370,7 @@ function updateGuideBand(): void {
   const top = el.cameraTop.getBoundingClientRect().bottom + 12;
   const bottom = el.cameraBottom.getBoundingClientRect().top - 12;
   const cameraTop = el.camera.getBoundingClientRect().top;
-  el.viewfinder.style.setProperty("--vf-center", `${(top + bottom) / 2 - cameraTop}px`);
+  el.camera.style.setProperty("--vf-center", `${(top + bottom) / 2 - cameraTop}px`);
   el.viewfinder.style.setProperty("--vf-free-height", `${Math.max(0, bottom - top)}px`);
 }
 
@@ -1568,6 +1626,12 @@ async function onTextMatch(match: TextMatch, pattern: Pattern, crop: Crop, scale
 
 el.modeBarcode.addEventListener("click", () => setMode("barcode"));
 el.modeText.addEventListener("click", () => setMode("text"));
+el.modeNfc.addEventListener("click", () => setMode("nfc"));
+el.btnNfcRetry.addEventListener("click", () => {
+  // The retry button hides once a new attempt starts.
+  el.modeNfc.focus();
+  void startNfc();
+});
 el.ctrlPattern.addEventListener("click", () => openPatterns(el.ctrlPattern));
 el.btnOcrRetry.addEventListener("click", () => {
   if (ocrState === "failed") ensureOcr();
@@ -1864,6 +1928,58 @@ async function finishClosePatterns(): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
+// NFC mode
+
+function setNfcState(state: NfcState): void {
+  setPill("");
+  el.nfcText.textContent = S.NFC_STATUS[state];
+  el.btnNfcRetry.hidden = !(state === "denied" || state === "off" || state === "failed");
+  updateGuideBand();
+  if (state !== "starting") announce(S.NFC_STATUS[state]);
+}
+
+// Called straight from a tap: the browser ties the NFC permission to it.
+async function startNfc(): Promise<void> {
+  nfcScanning = false;
+  const started = nfc.start({
+    onReading: onNfcReading,
+    onReadError: () => {
+      if (nfcReady()) setNfcState("read-failed");
+    },
+  });
+  setNfcState("starting");
+  const outcome = await started;
+  if (outcome === "stopped") return;
+  nfcScanning = outcome === "scanning";
+  setNfcState(outcome);
+}
+
+// A call, so TypeScript does not assume the mode is unchanged after an await.
+function inNfcMode(): boolean {
+  return mode === "nfc";
+}
+
+// A tag touched while a sheet or panel is open must not replace it.
+function nfcReady(): boolean {
+  return mode === "nfc" && !document.hidden && !document.querySelector("dialog[open]");
+}
+
+function onNfcReading(records: readonly NfcRecord[]): void {
+  if (!nfcReady()) return;
+  const reading = readRecords(records);
+  if (reading.kind !== "items") {
+    setNfcState(reading.kind);
+    return;
+  }
+  const { items } = reading;
+  if (performance.now() <= ignoreUntil && items.every((item) => ignoredValues.includes(item.rawValue))) return;
+  navigator.vibrate?.(40);
+  playBeep();
+  if (items.length === 1) void recordResult(items[0], copyText(items[0].rawValue));
+  else showChooser(S.NFC_CHOOSER_TITLE(items.length), items, pickEntry);
+}
+
+// ---------------------------------------------------------------------------
 // Boot
 
 document.addEventListener("pointerdown", unlockBeep, { once: true });
@@ -1900,6 +2016,10 @@ function fillStaticText(): void {
   el.modeBarcode.setAttribute("aria-label", S.MODE_BARCODE_ARIA);
   el.modeText.textContent = S.MODE_TEXT;
   el.modeText.setAttribute("aria-label", S.MODE_TEXT_ARIA);
+  el.modeNfc.textContent = S.MODE_NFC;
+  el.modeNfc.setAttribute("aria-label", S.MODE_NFC_ARIA);
+  el.modeNfc.hidden = !nfcSupported();
+  el.btnNfcRetry.textContent = S.NFC_RETRY;
   el.btnOcrRetry.textContent = S.TEXT_RETRY;
   el.patternsTitle.textContent = S.PATTERN_TITLE;
   el.patternsOff.textContent = S.PATTERN_STORAGE_OFF;
