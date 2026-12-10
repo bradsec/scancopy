@@ -223,7 +223,9 @@ All interactive targets at least 48 x 48 CSS px (WCAG 2.2 SC 2.5.8 needs
   in place; fields have persistent labels, help text, and `error` text tied
   to the field. Remove confirms inside its row on `error-tint`, in a group
   named by its question "Remove {pattern}?"; every removal is announced.
-  Code offers Letters, Numbers, and Symbols switches beneath its length field.
+  Code offers optional Starts with, Contains, and Ends with fields, then length
+  and Letters, Numbers, and Symbols switches. Contains checks the raw text;
+  one occurrence in the middle is exempt from the character switches.
   A live summary beneath the switches describes the current match rule; the
   fieldset refers to it and its static symbol help with `aria-describedby`.
   Letters and Numbers are allowed and required when enabled. Symbols are

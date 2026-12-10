@@ -5,17 +5,18 @@ import { S } from "./strings.ts";
 type CharacterKinds = { letters: boolean; numbers: boolean; symbols: boolean };
 
 export type Pattern =
-  | ({ kind: "code"; prefix?: string; suffix?: string; length?: number } & CharacterKinds)
+  | ({ kind: "code"; prefix?: string; contains?: string; suffix?: string; length?: number } & CharacterKinds)
   | { kind: "digits"; count: number }
   | { kind: "custom"; source: string };
 
 export type PatternInput =
-  | ({ kind: "code"; prefix: string; suffix: string; length: string } & CharacterKinds)
+  | ({ kind: "code"; prefix: string; contains?: string; suffix: string; length: string } & CharacterKinds)
   | { kind: "digits"; count: string }
   | { kind: "custom"; source: string };
 
 export type PatternError =
   | "prefix"
+  | "contains"
   | "suffix"
   | "rule"
   | "digits"
@@ -91,14 +92,16 @@ function regexProblem(source: string): PatternError | null {
 export function buildPattern(input: PatternInput): BuildResult {
   if (input.kind === "code") {
     const prefix = input.prefix.trim();
+    const contains = input.contains?.trim() ?? "";
     const suffix = input.suffix.trim();
     if (prefix && (!/^[A-Za-z0-9_/-]{1,16}$/.test(prefix))) return { ok: false, error: "prefix" };
+    if (contains && (!/^[A-Za-z0-9_/-]{1,16}$/.test(contains))) return { ok: false, error: "contains" };
     if (suffix && (!/^[A-Za-z0-9_/-]{1,16}$/.test(suffix))) return { ok: false, error: "suffix" };
     const length = input.length.trim() === "" ? undefined : parseLength(input.length);
     if (length === null || (length !== undefined && !inRange(length))) return { ok: false, error: "range" };
     if (length !== undefined && (prefix || suffix) && length <= prefix.length + suffix.length) return { ok: false, error: "length" };
-    if (!prefix && !suffix && !input.letters && !input.numbers && !input.symbols) return { ok: false, error: "rule" };
-    return { ok: true, pattern: { kind: "code", ...(prefix && { prefix }), ...(suffix && { suffix }), ...(length !== undefined && { length }), letters: input.letters, numbers: input.numbers, symbols: input.symbols } };
+    if (!prefix && !contains && !suffix && !input.letters && !input.numbers && !input.symbols) return { ok: false, error: "rule" };
+    return { ok: true, pattern: { kind: "code", ...(prefix && { prefix }), ...(contains && { contains }), ...(suffix && { suffix }), ...(length !== undefined && { length }), letters: input.letters, numbers: input.numbers, symbols: input.symbols } };
   }
   if (input.kind === "digits") {
     const text = input.count.trim();
@@ -119,7 +122,7 @@ export function buildPattern(input: PatternInput): BuildResult {
 export function patternTarget(pattern: Pattern): string {
   switch (pattern.kind) {
     case "code": {
-      const ends = [pattern.prefix && S.PATTERN_TARGET_STARTING(pattern.prefix), pattern.suffix && S.PATTERN_TARGET_ENDING(pattern.suffix)].filter(Boolean).join(" and ");
+      const ends = [pattern.prefix && S.PATTERN_TARGET_STARTING(pattern.prefix), pattern.contains && S.PATTERN_TARGET_CONTAINING(pattern.contains), pattern.suffix && S.PATTERN_TARGET_ENDING(pattern.suffix)].filter(Boolean).join(pattern.contains ? " " : " and ");
       const kinds = [pattern.letters && "letters", pattern.numbers && "numbers"].filter(Boolean);
       const type = kinds.length ? `with ${kinds.join(" and ")}${pattern.symbols ? " (symbols allowed)" : ""}` : pattern.symbols ? "with symbols only" : "";
       const details = pattern.prefix && !pattern.suffix ? [ends, type] : [type, ends];
@@ -144,9 +147,10 @@ export function patternLabel(pattern: Pattern): string {
     case "code":
       return [
         pattern.prefix && S.PATTERN_LABEL_START(pattern.prefix),
+        pattern.contains && S.PATTERN_LABEL_CONTAINS(pattern.contains),
         pattern.suffix && S.PATTERN_LABEL_END(pattern.suffix),
-        [pattern.letters && S.PATTERN_CHARS_LETTERS, pattern.numbers && S.PATTERN_CHARS_NUMBERS.toLowerCase(), pattern.symbols && S.PATTERN_CHARS_SYMBOLS.toLowerCase()].filter(Boolean).join(" + ").replace(/^./, (ch) => ch.toUpperCase()),
         pattern.length && S.PATTERN_LABEL_LENGTH(pattern.length),
+        [pattern.letters && S.PATTERN_CHARS_LETTERS, pattern.numbers && S.PATTERN_CHARS_NUMBERS.toLowerCase(), pattern.symbols && S.PATTERN_CHARS_SYMBOLS.toLowerCase()].filter(Boolean).join(" + ").replace(/^./, (ch) => ch.toUpperCase()),
       ].filter(Boolean).join(", ");
     case "digits":
       return S.PATTERN_LABEL_DIGITS(pattern.count);
@@ -158,7 +162,7 @@ export function patternLabel(pattern: Pattern): string {
 export function patternKey(pattern: Pattern): string {
   switch (pattern.kind) {
     case "code":
-      return `code:${pattern.prefix ?? ""}:${pattern.suffix ?? ""}:${pattern.length ?? ""}:${Number(pattern.letters)}${Number(pattern.numbers)}${Number(pattern.symbols)}`;
+      return `code:${pattern.prefix ?? ""}:${pattern.contains ?? ""}:${pattern.suffix ?? ""}:${pattern.length ?? ""}:${Number(pattern.letters)}${Number(pattern.numbers)}${Number(pattern.symbols)}`;
     case "digits":
       return `digits:${pattern.count}`;
     case "custom":
@@ -209,16 +213,28 @@ function matchChunk(pattern: Exclude<Pattern, { kind: "custom" }>, chunk: string
     return value.length === pattern.count && /^[0-9]+$/.test(value) ? value : null;
   }
   const prefix = pattern.prefix ?? "";
+  const contains = pattern.contains ?? "";
   const suffix = pattern.suffix ?? "";
   if (!token.startsWith(prefix) || !token.endsWith(suffix) || ((prefix || suffix) && token.length <= prefix.length + suffix.length)) return null;
+  const containsAt = contains ? token.indexOf(contains) : -1;
+  if (contains && containsAt < 0) return null;
   if (pattern.length !== undefined && [...token].length !== pattern.length) return null;
   const rawMiddle = token.slice(prefix.length, suffix ? -suffix.length : undefined);
-  const middle = (!pattern.letters && pattern.numbers || !pattern.letters && !pattern.numbers && !pattern.symbols) ? rawMiddle.replace(/[A-Za-z0-9]+/g, normalizeDigits) : rawMiddle;
+  const containsInMiddle = contains ? rawMiddle.indexOf(contains) : -1;
+  const normalize = (text: string) => text.replace(/[A-Za-z0-9]+/g, normalizeDigits);
+  const protectedStart = containsInMiddle >= 0 ? containsInMiddle : Math.max(0, containsAt - prefix.length);
+  const protectedEnd = containsInMiddle >= 0 ? containsInMiddle + contains.length : Math.min(rawMiddle.length, containsAt + contains.length - prefix.length);
+  const middle = (!pattern.letters && pattern.numbers || !pattern.letters && !pattern.numbers && !pattern.symbols)
+    ? contains && protectedEnd > protectedStart
+      ? normalize(rawMiddle.slice(0, protectedStart)) + rawMiddle.slice(protectedStart, protectedEnd) + normalize(rawMiddle.slice(protectedEnd))
+      : normalize(rawMiddle)
+    : rawMiddle;
   const value = prefix + middle + suffix;
   if (pattern.letters || pattern.numbers || pattern.symbols) {
     const symbol = /[^A-Za-z0-9\s]/;
-    if (!middle || /\s/.test(middle) || (pattern.letters && !/[A-Za-z]/.test(middle)) || (pattern.numbers && !/[0-9]/.test(middle))) return null;
-    if ((!pattern.letters && /[A-Za-z]/.test(middle)) || (!pattern.numbers && /[0-9]/.test(middle)) || (!pattern.symbols && symbol.test(middle))) return null;
+    const checkedMiddle = containsInMiddle >= 0 ? middle.slice(0, containsInMiddle) + middle.slice(containsInMiddle + contains.length) : middle;
+    if (!middle || /\s/.test(checkedMiddle) || (pattern.letters && !/[A-Za-z]/.test(checkedMiddle)) || (pattern.numbers && !/[0-9]/.test(checkedMiddle))) return null;
+    if ((!pattern.letters && /[A-Za-z]/.test(checkedMiddle)) || (!pattern.numbers && /[0-9]/.test(checkedMiddle)) || (!pattern.symbols && symbol.test(checkedMiddle))) return null;
   }
   return value;
 }
@@ -344,11 +360,12 @@ export function parsePattern(item: unknown): Pattern | null {
     } else if (raw.chars === undefined && typeof raw.letters === "boolean" && typeof raw.numbers === "boolean" && typeof raw.symbols === "boolean") {
       kinds = { letters: raw.letters, numbers: raw.numbers, symbols: raw.symbols };
     } else return null;
-    if ((raw.prefix !== undefined && typeof raw.prefix !== "string") || (raw.suffix !== undefined && typeof raw.suffix !== "string") || (raw.length !== undefined && typeof raw.length !== "number")) return null;
+    if ((raw.prefix !== undefined && typeof raw.prefix !== "string") || (raw.contains !== undefined && typeof raw.contains !== "string") || (raw.suffix !== undefined && typeof raw.suffix !== "string") || (raw.length !== undefined && typeof raw.length !== "number")) return null;
     const prefix = raw.prefix ?? "";
+    const contains = raw.contains ?? "";
     const suffix = raw.suffix ?? "";
-    if ((prefix && prefix !== prefix.trim()) || (suffix && suffix !== suffix.trim())) return null;
-    result = buildPattern({ kind: "code", prefix: prefix as string, suffix: suffix as string, length: raw.length === undefined ? "" : String(raw.length), ...kinds });
+    if ((prefix && prefix !== prefix.trim()) || (contains && contains !== contains.trim()) || (suffix && suffix !== suffix.trim())) return null;
+    result = buildPattern({ kind: "code", prefix: prefix as string, contains: contains as string, suffix: suffix as string, length: raw.length === undefined ? "" : String(raw.length), ...kinds });
   } else if (raw.kind === "digits" && typeof raw.count === "number") {
     result = buildPattern({ kind: "digits", count: String(raw.count) });
   } else if (raw.kind === "custom" && typeof raw.source === "string") {

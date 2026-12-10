@@ -125,12 +125,14 @@ const el = {
   patternForm: $<HTMLFormElement>("pattern-form"),
   formTitle: $("form-title"),
   fieldPrefix: $("field-prefix"),
+  fieldContains: $("field-contains"),
   fieldSuffix: $("field-suffix"),
   fieldChars: $("field-chars"),
   fieldLength: $("field-length"),
   fieldDigits: $("field-digits"),
   fieldRegex: $("field-regex"),
   inputPrefix: $<HTMLInputElement>("input-prefix"),
+  inputContains: $<HTMLInputElement>("input-contains"),
   inputSuffix: $<HTMLInputElement>("input-suffix"),
   inputLength: $<HTMLInputElement>("input-length"),
   charsLetters: $<HTMLInputElement>("chars-letters"),
@@ -1361,12 +1363,14 @@ function showForm(kind: FormKind, prefill: Pattern | null = null): void {
   clearFieldErrors();
   el.formTitle.textContent = formTitles[kind];
   el.fieldPrefix.hidden = kind !== "code";
+  el.fieldContains.hidden = kind !== "code";
   el.fieldSuffix.hidden = kind !== "code";
   el.fieldLength.hidden = kind !== "code";
   el.fieldChars.hidden = kind !== "code";
   el.fieldDigits.hidden = kind !== "digits";
   el.fieldRegex.hidden = kind !== "custom";
   el.inputPrefix.value = prefill?.kind === "code" ? prefill.prefix ?? "" : "";
+  el.inputContains.value = prefill?.kind === "code" ? prefill.contains ?? "" : "";
   el.inputSuffix.value = prefill?.kind === "code" ? prefill.suffix ?? "" : "";
   el.inputLength.value = prefill?.kind === "code" && prefill.length ? String(prefill.length) : "";
   el.charsLetters.checked = prefill?.kind === "code" && prefill.letters;
@@ -1385,6 +1389,7 @@ function showForm(kind: FormKind, prefill: Pattern | null = null): void {
 
 const fieldErrors: [HTMLInputElement, string][] = [
   [el.inputPrefix, "error-prefix"],
+  [el.inputContains, "error-contains"],
   [el.inputSuffix, "error-suffix"],
   [el.inputLength, "error-length"],
   [el.inputDigits, "error-digits"],
@@ -1404,6 +1409,8 @@ function errorTarget(error: PatternError): [HTMLInputElement, string] {
   switch (error) {
     case "prefix":
       return [el.inputPrefix, S.PATTERN_ERROR_PREFIX];
+    case "contains":
+      return [el.inputContains, S.PATTERN_ERROR_CONTAINS];
     case "suffix":
       return [el.inputSuffix, S.PATTERN_ERROR_SUFFIX];
     case "rule":
@@ -1424,7 +1431,7 @@ function errorTarget(error: PatternError): [HTMLInputElement, string] {
 }
 
 function formInput(): PatternInput {
-  if (formKind === "code") return { kind: "code", prefix: el.inputPrefix.value, suffix: el.inputSuffix.value, length: el.inputLength.value, letters: el.charsLetters.checked, numbers: el.charsNumbers.checked, symbols: el.charsSymbols.checked };
+  if (formKind === "code") return { kind: "code", prefix: el.inputPrefix.value, contains: el.inputContains.value, suffix: el.inputSuffix.value, length: el.inputLength.value, letters: el.charsLetters.checked, numbers: el.charsNumbers.checked, symbols: el.charsSymbols.checked };
   if (formKind === "digits") return { kind: "digits", count: el.inputDigits.value };
   return { kind: "custom", source: el.inputRegex.value };
 }
@@ -1550,6 +1557,7 @@ function fillStaticText(): void {
   el.chooseCustom.textContent = S.PATTERN_CUSTOM;
   const labels: [HTMLInputElement, string][] = [
     [el.inputPrefix, S.PATTERN_PREFIX],
+    [el.inputContains, S.PATTERN_CONTAINS],
     [el.inputSuffix, S.PATTERN_SUFFIX],
     [el.inputLength, S.PATTERN_TOTAL_LENGTH],
     [el.inputDigits, S.PATTERN_DIGIT_COUNT],
@@ -1560,6 +1568,7 @@ function fillStaticText(): void {
     if (label) label.textContent = text;
   }
   $("help-prefix").textContent = S.PATTERN_PREFIX_HELP;
+  $("help-contains").textContent = S.PATTERN_CONTAINS_HELP;
   $("help-suffix").textContent = S.PATTERN_SUFFIX_HELP;
   $("help-length").textContent = S.PATTERN_TOTAL_LENGTH_HELP;
   $("chars-legend").textContent = S.PATTERN_CHARACTERS;

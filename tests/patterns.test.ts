@@ -56,6 +56,32 @@ test("code validates optional rules and bounded literal ends", () => {
   assert.deepEqual(code("", "", "10", true, false, true), { ok: true, pattern: { kind: "code", length: 10, letters: true, numbers: false, symbols: true } });
 });
 
+test("contains validates like literal ends and counts as a rule", () => {
+  const code = (contains: string) => buildPattern({ kind: "code", prefix: "", contains, suffix: "", length: "", letters: false, numbers: false, symbols: false });
+  assert.deepEqual(code("AB"), { ok: true, pattern: { kind: "code", contains: "AB", letters: false, numbers: false, symbols: false } });
+  assert.deepEqual(code(" A-_/ "), { ok: true, pattern: { kind: "code", contains: "A-_/", letters: false, numbers: false, symbols: false } });
+  assert.deepEqual(code("A!"), { ok: false, error: "contains" });
+  assert.deepEqual(code("A".repeat(17)), { ok: false, error: "contains" });
+});
+
+test("contains matches raw text, including overlap with a literal end", () => {
+  const values = (pattern: Pattern, ...texts: string[]) => findMatches(pattern, [line(...texts.map((text, i) => [text, i * 200] as [string, number]))]).map((m) => m.value);
+  const base = { kind: "code", letters: false, numbers: false, symbols: false } as const;
+  assert.deepEqual(values({ ...base, contains: "12" }, "AB12CD", "12XY", "ABCD"), ["AB12CD", "12XY"]);
+  assert.deepEqual(values({ ...base, contains: "Ab" }, "12Ab34", "12ab34"), ["12Ab34"]);
+  assert.deepEqual(values({ ...base, prefix: "QP1", contains: "P1" }, "QP123"), ["QP123"]);
+  assert.deepEqual(values({ ...base, suffix: "12", contains: "12" }, "AB12"), ["AB12"]);
+});
+
+test("contains exempts one occurrence from character rules and normalization", () => {
+  const values = (pattern: Pattern, ...texts: string[]) => findMatches(pattern, [line(...texts.map((text, i) => [text, i * 200] as [string, number]))]).map((m) => m.value);
+  const numbers = { kind: "code", contains: "AB", letters: false, numbers: true, symbols: false } as const;
+  assert.deepEqual(values(numbers, "12AB34", "12CD34", "12ABAB34"), ["12AB34"]);
+  assert.deepEqual(values({ ...numbers, contains: "O2" }, "12O2B5"), ["12O285"]);
+  assert.deepEqual(values({ ...numbers, prefix: "QP1", contains: "P1" }, "QP123"), ["QP123"]);
+  assert.deepEqual(values({ ...numbers, prefix: "AB", contains: "AB" }, "AB12AB34"), ["AB12AB34"]);
+});
+
 test("code character rules check only the middle", () => {
   const values = (pattern: Pattern, text: string) => findMatches(pattern, [line([text, 0])]).map((match) => match.value);
   assert.deepEqual(values({ kind: "code", prefix: "SN", letters: false, numbers: true, symbols: false }, "SN12345"), ["SN12345"]);
@@ -120,13 +146,13 @@ test("code labels and targets compose every rule class", () => {
   const cases: [Pattern, string, string][] = [
     [{ kind: "code", prefix: "QP", letters: false, numbers: false, symbols: false }, "Starts QP", "codes starting with QP"],
     [{ kind: "code", suffix: "-X", letters: false, numbers: false, symbols: false }, "Ends -X", "codes ending with -X"],
-    [{ kind: "code", length: 10, letters: true, numbers: true, symbols: true }, "Letters + numbers + symbols, 10 chars", "10-character codes with letters and numbers (symbols allowed)"],
+    [{ kind: "code", length: 10, letters: true, numbers: true, symbols: true }, "10 chars, Letters + numbers + symbols", "10-character codes with letters and numbers (symbols allowed)"],
     [{ kind: "code", letters: true, numbers: false, symbols: true }, "Letters + symbols", "codes with letters (symbols allowed)"],
-    [{ kind: "code", length: 10, letters: true, numbers: false, symbols: true }, "Letters + symbols, 10 chars", "10-character codes with letters (symbols allowed)"],
+    [{ kind: "code", length: 10, letters: true, numbers: false, symbols: true }, "10 chars, Letters + symbols", "10-character codes with letters (symbols allowed)"],
     [{ kind: "code", prefix: "QP", length: 12, letters: false, numbers: false, symbols: false }, "Starts QP, 12 chars", "12-character codes starting with QP"],
     [{ kind: "code", prefix: "QP", suffix: "9", letters: false, numbers: false, symbols: false }, "Starts QP, Ends 9", "codes starting with QP and ending with 9"],
     [{ kind: "code", suffix: "99", letters: false, numbers: true, symbols: true }, "Ends 99, Numbers + symbols", "codes with numbers (symbols allowed) ending with 99"],
-    [{ kind: "code", prefix: "QP", suffix: "9", length: 12, letters: true, numbers: true, symbols: true }, "Starts QP, Ends 9, Letters + numbers + symbols, 12 chars", "12-character codes with letters and numbers (symbols allowed) starting with QP and ending with 9"],
+    [{ kind: "code", prefix: "QP", suffix: "9", length: 12, letters: true, numbers: true, symbols: true }, "Starts QP, Ends 9, 12 chars, Letters + numbers + symbols", "12-character codes with letters and numbers (symbols allowed) starting with QP and ending with 9"],
     [{ kind: "code", letters: true, numbers: false, symbols: false }, "Letters", "codes with letters"],
     [{ kind: "code", letters: false, numbers: true, symbols: false }, "Numbers", "codes with numbers"],
     [{ kind: "code", letters: false, numbers: false, symbols: true }, "Symbols", "codes with symbols only"],
@@ -341,6 +367,12 @@ test("pickNearest picks the match closest to the centre", () => {
 });
 
 test("parsePattern validates stored data", () => {
+  const contains = { kind: "code", contains: "AB", letters: false, numbers: false, symbols: false } as const;
+  assert.deepEqual(parsePattern(contains), contains);
+  assert.deepEqual(parseStore(JSON.stringify({ recent: [contains], last: contains })), { recent: [contains], last: contains });
+  assert.equal(parsePattern({ ...contains, contains: "A!" }), null);
+  assert.equal(parsePattern({ ...contains, contains: " AB" }), null);
+  assert.equal(parsePattern({ ...contains, contains: 12 }), null);
   assert.deepEqual(parsePattern({ kind: "code", prefix: "QP", letters: false, numbers: false, symbols: false }), { kind: "code", prefix: "QP", letters: false, numbers: false, symbols: false });
   assert.deepEqual(parsePattern({ kind: "code", prefix: "QP", length: 11, letters: false, numbers: false, symbols: false }), { kind: "code", prefix: "QP", length: 11, letters: false, numbers: false, symbols: false });
   assert.deepEqual(parsePattern({ kind: "starts", letters: "Qp1" }), { kind: "code", prefix: "Qp1", letters: false, numbers: false, symbols: false });
@@ -372,9 +404,16 @@ test("pushRecent puts newest first, dedupes, caps at 8", () => {
   recent = pushRecent(recent, { kind: "digits", count: 5 });
   assert.deepEqual(recent.map((p) => (p.kind === "digits" ? p.count : 0)), [5, 10, 9, 8, 7, 6, 4, 3]);
   assert.notEqual(patternKey({ kind: "code", prefix: "QP", letters: false, numbers: false, symbols: false }), patternKey({ kind: "code", prefix: "QP", length: 11, letters: false, numbers: false, symbols: false }));
+  assert.notEqual(patternKey({ kind: "code", prefix: "QP", letters: false, numbers: false, symbols: false }), patternKey({ kind: "code", prefix: "QP", contains: "12", letters: false, numbers: false, symbols: false }));
 });
 
 test("patternTarget phrases each pattern to follow 'Looking for'", () => {
+  assert.equal(patternLabel({ kind: "code", contains: "12", letters: false, numbers: false, symbols: false }), "Contains 12");
+  assert.equal(patternTarget({ kind: "code", contains: "12", letters: false, numbers: false, symbols: false }), "codes containing 12");
+  assert.equal(patternTarget({ kind: "code", prefix: "QP", contains: "12", letters: false, numbers: true, symbols: false }), "codes starting with QP containing 12 with numbers");
+  assert.equal(patternTarget({ kind: "code", contains: "12", suffix: "-X", letters: false, numbers: true, symbols: false }), "codes with numbers containing 12 ending with -X");
+  assert.equal(patternLabel({ kind: "code", prefix: "QP", contains: "12", suffix: "-X", length: 10, letters: true, numbers: true, symbols: false }), "Starts QP, Contains 12, Ends -X, 10 chars, Letters + numbers");
+  assert.equal(patternTarget({ kind: "code", prefix: "QP", contains: "12", suffix: "-X", length: 10, letters: false, numbers: false, symbols: false }), "10-character codes starting with QP containing 12 ending with -X");
   assert.equal(patternTarget({ kind: "code", prefix: "QP", letters: false, numbers: false, symbols: false }), "codes starting with QP");
   assert.equal(patternTarget({ kind: "code", prefix: "QP", length: 12, letters: false, numbers: false, symbols: false }), "12-character codes starting with QP");
   assert.equal(patternTarget({ kind: "digits", count: 9 }), "9-digit numbers");

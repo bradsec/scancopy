@@ -480,7 +480,8 @@ try {
       await page.locator("#choose-code").click();
       if (await page.locator("#summary-chars").textContent() !== "Matches any characters.") problems.push(`${scheme}: default Code summary`);
       await page.locator("#btn-pattern-use").click();
-      if (await page.locator("#error-prefix").textContent() !== "Add a start, end, or character rule.") problems.push(`${scheme}: empty Code rule accepted`);
+      if (await page.locator("#error-prefix").textContent() !== "Add a start, contains, end, or character rule.") problems.push(`${scheme}: empty Code rule accepted`);
+      await page.locator("#input-contains").fill("12");
       await page.locator("#input-suffix").fill("-X");
       await page.getByRole("switch", { name: "Letters" }).check();
       await page.getByRole("switch", { name: "Numbers" }).check();
@@ -491,7 +492,10 @@ try {
       await shot(page, name("09", "code-form"));
       await page.locator("#btn-pattern-use").click();
       await page.locator("#ctrl-pattern").click();
-      if (await page.getByRole("button", { name: "Use Ends -X, Letters + numbers + symbols, 6 chars, active" }).count() !== 1) problems.push(`${scheme}: Code form did not save rules`);
+      if (await page.getByRole("button", { name: "Use Contains 12, Ends -X, 6 chars, Letters + numbers + symbols, active" }).count() !== 1) problems.push(`${scheme}: Code form did not save rules`);
+      await page.getByRole("button", { name: "Edit Contains 12, Ends -X, 6 chars, Letters + numbers + symbols" }).click();
+      if (await page.locator("#input-contains").inputValue() !== "12") problems.push(`${scheme}: Contains edit not prefilled`);
+      await page.locator("#btn-patterns-cancel").click();
       await page.getByRole("button", { name: "Edit Starts PN, 10 chars" }).click();
       if (await page.locator("#input-prefix").inputValue() !== "PN" || await page.locator("#input-length").inputValue() !== "10") problems.push(`${scheme}: migrated Code edit not prefilled`);
       if (await page.locator("#summary-chars").textContent() !== "Matches any characters.") problems.push(`${scheme}: prefilled Code summary`);
