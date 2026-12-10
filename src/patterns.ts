@@ -31,6 +31,8 @@ export interface Bbox {
 export interface OcrWord {
   text: string;
   bbox: Bbox;
+  confidence: number;
+  symbols?: number[];
 }
 
 export interface OcrLine {
@@ -47,6 +49,8 @@ export const LENGTH_MIN = 1;
 export const LENGTH_MAX = 64;
 export const RECENT_CAP = 8;
 const REGEX_MAX = 200;
+export const MIN_WORD_CONFIDENCE = 85;
+export const MIN_SYMBOL_CONFIDENCE = 80;
 
 const DIGIT_LOOKALIKES: Record<string, string> = { O: "0", I: "1", l: "1", S: "5", B: "8" };
 const OPENING_BRACKETS: Partial<Record<string, string>> = { ")": "(", "]": "[", "}": "{" };
@@ -180,7 +184,7 @@ function union(boxes: Bbox[]): Bbox {
 interface WordSpan {
   start: number;
   end: number;
-  bbox: Bbox;
+  word: OcrWord;
 }
 
 function joinWords(line: OcrLine): { text: string; spans: WordSpan[] } {
@@ -190,7 +194,7 @@ function joinWords(line: OcrLine): { text: string; spans: WordSpan[] } {
     const value = word.text.trim();
     if (!value) continue;
     if (text) text += " ";
-    spans.push({ start: text.length, end: text.length + value.length, bbox: word.bbox });
+    spans.push({ start: text.length, end: text.length + value.length, word });
     text += value;
   }
   return { text, spans };
@@ -207,13 +211,19 @@ function locateWords(line: OcrLine): { text: string; spans: WordSpan[] } {
     const start = text.indexOf(value, end);
     if (start < 0 || text.slice(end, start).trim()) return joinWords(line);
     end = start + value.length;
-    spans.push({ start, end, bbox: word.bbox });
+    spans.push({ start, end, word });
   }
   return text.slice(end).trim() ? joinWords(line) : { text, spans };
 }
 
-function boxesForSpan(spans: WordSpan[], start: number, end: number): Bbox[] {
-  return spans.filter((span) => span.start < end && span.end > start).map((span) => span.bbox);
+function wordsForSpan(spans: WordSpan[], start: number, end: number): OcrWord[] {
+  return spans.filter((span) => span.start < end && span.end > start).map((span) => span.word);
+}
+
+export function confidentWords(words: OcrWord[]): boolean {
+  return words.length > 0 && words.every((word) =>
+    word.confidence >= MIN_WORD_CONFIDENCE &&
+    (word.symbols?.every((confidence) => confidence >= MIN_SYMBOL_CONFIDENCE) ?? true));
 }
 
 // Custom patterns may span words, so they run on each line's text with
@@ -225,8 +235,8 @@ function matchLine(source: string, line: OcrLine): TextMatch[] {
     if (!match[0]) continue;
     const start = match.index;
     const end = start + match[0].length;
-    const boxes = boxesForSpan(spans, start, end);
-    if (boxes.length) found.push({ value: match[0], bbox: union(boxes) });
+    const words = wordsForSpan(spans, start, end);
+    if (confidentWords(words)) found.push({ value: match[0], bbox: union(words.map((word) => word.bbox)) });
   }
   return found;
 }
@@ -242,8 +252,8 @@ export function findMatches(pattern: Pattern, lines: OcrLine[]): TextMatch[] {
     for (const chunk of text.matchAll(/\S+/g)) {
       const value = matchChunk(pattern, chunk[0]);
       if (!value) continue;
-      const boxes = boxesForSpan(spans, chunk.index, chunk.index + chunk[0].length);
-      if (boxes.length) found.push({ value, bbox: union(boxes) });
+      const words = wordsForSpan(spans, chunk.index, chunk.index + chunk[0].length);
+      if (confidentWords(words)) found.push({ value, bbox: union(words.map((word) => word.bbox)) });
     }
   }
   return found;

@@ -8,6 +8,7 @@ import { TextReader } from "./ocr.ts";
 import { PatternStore } from "./pattern-store.ts";
 import { matchCustomPattern } from "./pattern-matcher.ts";
 import { confirmTextRead } from "./text-confirm.ts";
+import { grayscaleContrast } from "./ocr-preprocess.ts";
 import {
   LENGTH_MAX,
   LENGTH_MIN,
@@ -35,9 +36,8 @@ const SCAN_PAUSE_MS = 1500;
 const RESCAN_COOLDOWN_MS = 2000;
 const LONG_VALUE = 200;
 const LARGE_VALUE_MAX = 24;
-// OCR input width in pixels: wide enough for small print in the guide band,
-// small enough to keep one recognition well under a second on a phone.
-const OCR_TARGET_WIDTH = 1000;
+// Double small text for OCR while keeping wide crops bounded.
+const OCR_MAX_WIDTH = 1600;
 const OCR_MAX_UPSCALE = 2;
 // Space between a matched word and its outline, in video pixels.
 const TEXT_OUTLINE_PAD = 6;
@@ -177,8 +177,7 @@ let ocrPercent: number | null = null;
 let ocrMilestoneAnnounced = false;
 // One recognition at a time, even across loop restarts.
 let ocrBusy = false;
-// A match counts only when two consecutive reads agree on it.
-let candidate: string | null = null;
+let candidate: ReturnType<typeof confirmTextRead>["candidate"] = null;
 let textHintShown = false;
 let patternsOpener: HTMLElement = el.ctrlPattern;
 let patternsCloseMessage = "";
@@ -1006,10 +1005,15 @@ async function textTick(token: number): Promise<void> {
     el.frame.height = height;
   }
   frameContext.drawImage(el.video, 0, 0, width, height);
-  const scale = Math.min(OCR_MAX_UPSCALE, OCR_TARGET_WIDTH / crop.width);
-  ocrCanvas.width = Math.round(crop.width * scale);
-  ocrCanvas.height = Math.round(crop.height * scale);
+  const scale = Math.min(OCR_MAX_UPSCALE, OCR_MAX_WIDTH / crop.width);
+  const ocrWidth = Math.round(crop.width * scale);
+  const ocrHeight = Math.round(crop.height * scale);
+  if (ocrCanvas.width !== ocrWidth) ocrCanvas.width = ocrWidth;
+  if (ocrCanvas.height !== ocrHeight) ocrCanvas.height = ocrHeight;
   ocrContext.drawImage(el.frame, crop.x, crop.y, crop.width, crop.height, 0, 0, ocrCanvas.width, ocrCanvas.height);
+  const image = ocrContext.getImageData(0, 0, ocrWidth, ocrHeight);
+  grayscaleContrast(image.data);
+  ocrContext.putImageData(image, 0, 0);
 
   ocrBusy = true;
   let lines: OcrLine[] = [];

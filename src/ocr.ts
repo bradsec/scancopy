@@ -88,6 +88,7 @@ export class TextReader {
       loaded = true;
       await worker.setParameters({
       tessedit_pageseg_mode: PSM_SINGLE_BLOCK as never,
+      user_defined_dpi: "300",
       // Tesseract writes notes such as "Line cannot be recognized" to stderr,
       // which the browser shows as console errors on frames without text.
       debug_file: "/dev/null",
@@ -108,7 +109,12 @@ export class TextReader {
         for (const line of paragraph.lines) {
           lines.push({
             text: line.text,
-            words: line.words.map((word) => ({ text: word.text, bbox: word.bbox })),
+            words: line.words.map((word) => ({
+              text: word.text,
+              bbox: word.bbox,
+              confidence: word.confidence,
+              symbols: word.symbols?.map((symbol) => symbol.confidence),
+            })),
           });
         }
       }

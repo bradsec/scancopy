@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   buildPattern,
+  confidentWords,
   findMatches,
   normalizeDigits,
   parsePattern,
@@ -16,7 +17,18 @@ import {
 
 const box = (x0: number, y0: number, x1: number, y1: number) => ({ x0, y0, x1, y1 });
 const line = (...words: [string, number][]) => ({
-  words: words.map(([text, x]) => ({ text, bbox: box(x, 0, x + 10 * text.length, 20) })),
+  words: words.map(([text, x]) => ({ text, bbox: box(x, 0, x + 10 * text.length, 20), confidence: 100 })),
+});
+
+test("confidence gate checks every covered word and symbol", () => {
+  const words = line(["QP12", 0], ["38", 40]).words.map((word) => ({ ...word, confidence: 90, symbols: [95, 92] }));
+  assert.equal(confidentWords(words), true);
+  assert.equal(confidentWords([{ ...words[0], symbols: [95, 79] }, words[1]]), false);
+  assert.equal(confidentWords([{ ...words[0], symbols: undefined }, words[1]]), true);
+  assert.equal(confidentWords([{ ...words[0], confidence: 84, symbols: undefined }, words[1]]), false);
+  assert.deepEqual(findMatches({ kind: "custom", source: "QP12 38" }, [{ words: [{ ...words[0], symbols: [79] }, words[1]] }]), []);
+  assert.deepEqual(findMatches({ kind: "starts", letters: "QP" }, [{ words: [{ ...words[0], symbols: [79] }] }]), []);
+  assert.deepEqual(findMatches({ kind: "starts", letters: "QP" }, [{ text: "QP1238", words: [words[0], { ...words[1], symbols: [79] }] }]), []);
 });
 
 test("starts-with: builds and labels an alphanumeric prefix in its original case", () => {
