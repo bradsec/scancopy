@@ -25,7 +25,7 @@ did ("Copied" only after a confirmed clipboard write).
 
 ## Constraints
 
-- Static site on Cloudflare Pages. No accounts, analytics, trackers, or
+- Static site on GitHub Pages. No accounts, analytics, trackers, or
   third-party runtime requests. Scans and history never leave the device.
 - Formats: EAN-13, EAN-8, UPC-A, UPC-E, Code 128, Code 39, Code 93, ITF,
   Codabar, QR, Data Matrix, PDF417, Aztec.
